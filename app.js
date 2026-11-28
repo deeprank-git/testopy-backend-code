@@ -38,6 +38,7 @@ import reportAdminRoutes from "./routes/reportAdminRoutes.js";
 import settingRoutes from "./routes/settingRoutes.js";
 import settingAdminRoutes from "./routes/settingAdminRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
+import scriptAdminRoutes from "./routes/scriptAdminRoutes.js";
 import notificationAdminRoutes from "./routes/notificationAdminRoutes.js";
 import examAlertRoutes from "./routes/examAlertRoutes.js";
 import examAlertAdminRoutes from "./routes/examAlertAdminRoutes.js";
@@ -128,6 +129,9 @@ app.use("/api/search", searchRoutes);
 
 // ✅ ADMIN ANALYTICS
 app.use("/api/admin/analytics", analyticsAdminRoutes);
+
+// ✅ ADMIN SCRIPTS (run import/sync/scraper scripts from the admin panel)
+app.use("/api/admin/scripts", scriptAdminRoutes);
 
 // ✅ HEALTH CHECK
 app.get("/api/health", (req, res) => {
