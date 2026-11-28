@@ -2,11 +2,12 @@
 Dump Drishti IAS scraped articles into the MongoDB CurrentAffairs collection.
 
 Usage:
-    python drishti_dump.py [path/to/drishti_articles.json]
+    python drishti_dump.py [path/to/drishti_articles.json] [--date DD-MM-YYYY]
 
 Reads from drishti_articles.json in the same directory by default.
-Skips if the file is empty or if no article is dated today.
-Deduplicates by article URL (upsert).
+Saves only articles dated --date (default: today) and skips if there are none.
+Insert-only, deduplicated by article URL: articles already in the DB are left
+untouched, so admin edits and archived/unpublished articles stay as they are.
 """
 
 import json
@@ -41,9 +42,9 @@ def parse_date(date_str: str) -> date | None:
     return None
 
 
-def is_today(date_str: str) -> bool:
+def is_on(date_str: str, day: date) -> bool:
     parsed = parse_date(date_str)
-    return parsed == date.today() if parsed else False
+    return parsed == day if parsed else False
 
 
 def build_doc(article: dict) -> dict:
@@ -68,7 +69,8 @@ def build_doc(article: dict) -> dict:
     }
 
 
-def dump(json_path: Path) -> None:
+def dump(json_path: Path, day: date | None = None) -> None:
+    day = day or date.today()
     if not json_path.exists():
         print(f"[ERROR] File not found: {json_path}")
         sys.exit(1)
@@ -79,9 +81,9 @@ def dump(json_path: Path) -> None:
         print("[SKIP] No articles in file.")
         return
 
-    today_articles = [a for a in articles if is_today(a.get("date", ""))]
-    if not today_articles:
-        print(f"[SKIP] No articles dated today ({date.today().isoformat()}). File may be from a previous run.")
+    day_articles = [a for a in articles if is_on(a.get("date", ""), day)]
+    if not day_articles:
+        print(f"[SKIP] No articles dated {day.isoformat()}. File may be from a previous run.")
         return
 
     if not MONGO_URL:
@@ -97,7 +99,7 @@ def dump(json_path: Path) -> None:
     collection = db[COLLECTION]
 
     ops = []
-    for article in today_articles:
+    for article in day_articles:
         doc = build_doc(article)
         url = doc.get("url")
         if not url:
@@ -105,7 +107,9 @@ def dump(json_path: Path) -> None:
         ops.append(
             UpdateOne(
                 {"url": url},
-                {"$set": doc, "$setOnInsert": {"createdAt": doc["updatedAt"], "views": 0}},
+                # Insert-only: an article already saved keeps its admin edits
+                # and its published/archived state.
+                {"$setOnInsert": {**doc, "createdAt": doc["updatedAt"], "views": 0}},
                 upsert=True,
             )
         )
@@ -116,12 +120,17 @@ def dump(json_path: Path) -> None:
 
     result = collection.bulk_write(ops, ordered=False)
     print(
-        f"[OK] Drishti IAS — {result.upserted_count} inserted, "
-        f"{result.modified_count} updated out of {len(ops)} articles."
+        f"[OK] Drishti IAS — {result.upserted_count} new article(s) saved, "
+        f"{len(ops) - result.upserted_count} already saved (left unchanged)."
     )
     client.close()
 
 
 if __name__ == "__main__":
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_JSON
-    dump(path)
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Save scraped Drishti IAS articles to MongoDB")
+    parser.add_argument("path", nargs="?", type=Path, default=DEFAULT_JSON)
+    parser.add_argument("--date", default=None, help="Day to save, DD-MM-YYYY (default: today)")
+    args = parser.parse_args()
+    dump(args.path, datetime.strptime(args.date, "%d-%m-%Y").date() if args.date else None)
