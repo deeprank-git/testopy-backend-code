@@ -165,8 +165,9 @@ export const SCRIPTS = [
     name: "Fetch Drishti IAS current affairs",
     group: "Current affairs",
     description:
-      "Downloads one day's current affairs from drishtiias.com and saves the new articles as published. " +
-      "Articles already saved are left as they are, including your edits and archived articles. " +
+      "Downloads one day's current affairs from drishtiias.com, with their images, and saves new articles " +
+      "as published. Saved articles nobody has edited are updated with the latest text; articles you edited " +
+      "keep your changes, and archived ones stay archived. " +
       "Needs Python and the scraper packages (scrapers/requirements.txt) on the server.",
     options: [
       {
@@ -196,8 +197,9 @@ export const SCRIPTS = [
     name: "Fetch GKToday current affairs",
     group: "Current affairs",
     description:
-      "Downloads the latest articles from gktoday.in (its first 3 listing pages) and saves today's new ones " +
-      "as published. Articles already saved are left as they are. Needs Python, the scraper packages and " +
+      "Downloads today's articles from gktoday.in, with their images and categories, and saves new ones as " +
+      "published. Saved articles nobody has edited are updated with the latest text; articles you edited " +
+      "keep your changes, and archived ones stay archived. Needs Python, the scraper packages and " +
       "crawl4ai's browser (crawl4ai-setup) on the server.",
     options: [
       {
