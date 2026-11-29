@@ -83,6 +83,14 @@ const currentAffairsSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
     },
+
+    // Set by the scraper dumps (scrapers/dump_common.py): a fingerprint of the
+    // title, content and image they saved. While it still matches, no admin
+    // has edited the article, so a later scrape may refresh it. Not in the API.
+    importHash: {
+      type: String,
+      select: false,
+    },
   },
   { timestamps: true }
 );

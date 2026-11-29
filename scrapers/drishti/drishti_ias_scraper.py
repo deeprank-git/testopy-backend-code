@@ -15,9 +15,15 @@ Verified HTML structure per article:
 
 import re
 import json
+import sys
+from pathlib import Path
+
 import requests
 from datetime import date, datetime
 from bs4 import BeautifulSoup, NavigableString
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # scrapers/, for article_text
+from article_text import blocks_from, inline_text, join_blocks, normalize_category  # noqa: E402
 
 
 BASE_URL = (
@@ -97,7 +103,47 @@ def _extract_source(card: BeautifulSoup) -> dict:
     return {"name": "", "link": ""}
 
 
+def _is_source_line(el) -> bool:
+    return el.name == "p" and bool(re.match(r"Source[:\s]+", el.get_text(" ", strip=True), re.IGNORECASE))
+
+
 def _extract_content(card: BeautifulSoup) -> str:
+    """The article body in the shared content format (see article_text.py)."""
+    first_p = next((c for c in card.children if getattr(c, "name", None) == "p"), None)
+
+    def skip(el) -> bool:
+        if set(el.get("class", [])) & SKIP_CLASSES or el.name == "h1":
+            return True
+        return el is first_p and _is_source_line(el)
+
+    blocks = []
+    for block in blocks_from(list(card.children), skip):
+        # Their own practice question keeps its use, not their brand; any other
+        # block that names the site (course ads, links) is dropped.
+        block = re.sub(r"Drishti Mains Questions?", "Mains Practice Question", block, flags=re.I)
+        if not re.search(r"drishti", block, re.I):
+            blocks.append(block)
+    return join_blocks(blocks)
+
+
+def _extract_image(card: BeautifulSoup) -> str:
+    """The article's own picture (an <img class="content-img">), not the
+    course banners every article carries."""
+    img = card.find("img", class_="content-img", src=True)
+    if not img:
+        return ""
+    src = img["src"].strip()
+    if src.startswith("//"):
+        src = "https:" + src
+    elif src.startswith("/"):
+        src = "https://www.drishtiias.com" + src
+    return re.sub(r"^http://", "https://", src) if src.startswith("http") else ""
+
+
+def _legacy_content(card: BeautifulSoup) -> str:
+    """How this scraper wrote content before article_text.py. Only used by the
+    dump to recognise articles saved in that format that no admin has edited,
+    so they can be replaced with the clean version."""
     source_seen = False
     parts = []
 
@@ -135,15 +181,19 @@ def parse_articles(soup: BeautifulSoup) -> list[dict]:
         if not title:
             continue
         source = _extract_source(card)
+        tags = _extract_tags(card)
         articles.append(
             {
                 "title": title,
                 "url": url,
                 "date": page_date,
-                "tags": _extract_tags(card),
+                "tags": tags,
                 "source": source["name"],
                 "source_link": source["link"],
                 "content": _extract_content(card),
+                "legacy_content": _legacy_content(card),
+                "image": _extract_image(card),
+                "category": normalize_category("", tags),
             }
         )
     return articles

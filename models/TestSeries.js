@@ -77,6 +77,22 @@ const testSeriesSchema = new mongoose.Schema(
       default: {},
     },
 
+    // What the Testbook import last wrote into importantDates, per label.
+    // An entry that still matches it hasn't been edited by an admin, so a
+    // later `--refresh-dates` run may update it. Not part of the API.
+    importedDates: {
+      type: mongoose.Schema.Types.Mixed,
+      select: false,
+    },
+
+    // Exam page sections written by admins as plain text ("" = not added).
+    // See utils/examDetails.js for the rules.
+    examDetails: {
+      eligibility: { type: String, default: "" },
+      pattern: { type: String, default: "" },
+      syllabus: { type: String, default: "" },
+    },
+
     negativeMarking: {
       type: Boolean,
       default: false,
@@ -95,6 +111,14 @@ const testSeriesSchema = new mongoose.Schema(
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
+    },
+
+    // Testbook target _id, set by scripts/importTestbookExams.js so re-imports
+    // can recognise an exam even after it's renamed.
+    testbookId: {
+      type: String,
+      index: true,
+      sparse: true,
     },
   },
   { timestamps: true }

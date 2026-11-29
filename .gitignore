@@ -17,3 +17,6 @@ seed-ssc.js
 SSC NEW/
 
 seed folder/
+scrapers/drishti/drishti_articles.json
+scrapers/gktoday/gktoday_articles.json
+uploads/

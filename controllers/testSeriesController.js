@@ -4,25 +4,34 @@ import fs from "fs";
 import path from "path";
 import TestSeries from "../models/TestSeries.js";
 import { toUploadUrl } from "../middleware/upload.js";
+// importantDates entries: exact { from, to }, free { text }, or both — see utils/importantDates.js.
+import { parseImportantDatesField } from "../utils/importantDates.js";
+import { parseExamDetailsField } from "../utils/examDetails.js";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// The body minus the JSON-string fields, which applyJsonFields parses separately.
+function withoutJsonFields(body) {
+  const rest = { ...body };
+  delete rest.importantDates;
+  delete rest.examDetails;
+  return rest;
+}
 
-// Every importantDates value must be an exact { from, to } date range (a
-// single day is just from === to) — free-text entries like "July 2025" or
-// "24/10/2025" are rejected so the data stays sortable/comparable.
-const validateImportantDates = (importantDates) => {
-  for (const [label, value] of Object.entries(importantDates)) {
-    const valid =
-      value &&
-      typeof value === "object" &&
-      DATE_RE.test(value.from) &&
-      DATE_RE.test(value.to) &&
-      new Date(value.from) <= new Date(value.to);
-    if (!valid) {
-      throw new Error(`"${label}" must be { from: "YYYY-MM-DD", to: "YYYY-MM-DD" } with from <= to`);
-    }
+// Parses the JSON form fields shared by create and update into `payload`.
+// Returns an error message for a 400, or null.
+function applyJsonFields(body, payload) {
+  const { importantDates, examDetails } = body;
+  try {
+    if (importantDates !== undefined) payload.importantDates = parseImportantDatesField(importantDates);
+  } catch (e) {
+    return `Invalid importantDates: ${e.message}`;
   }
-};
+  try {
+    if (examDetails !== undefined) payload.examDetails = parseExamDetailsField(examDetails);
+  } catch (e) {
+    return `Invalid examDetails: ${e.message}`;
+  }
+  return null;
+}
 
 // ✅ GET all (filter by category optional)
 // Students/instructors only see published + active series. Admin sees all.
@@ -43,10 +52,12 @@ export const getTestSeries = async (req, res) => {
       filter.category = req.query.category;
     }
 
-    const series = await TestSeries.find(filter)
-      .populate("category", "name slug")
-      .sort({ createdAt: -1 })
-      .lean();
+    const query = TestSeries.find(filter).populate("category", "name slug").sort({ createdAt: -1 });
+    // examDetails can be long and only the exam page (GET /:id) shows it, so
+    // student lists leave it out. Admins keep it: the edit drawer opens from
+    // the list, and saving without it would wipe the sections.
+    if (req.user?.role !== "admin") query.select("-examDetails");
+    const series = await query.lean();
 
     res.status(200).json({
       success: true,
@@ -97,22 +108,12 @@ export const getTestSeriesById = async (req, res) => {
 // ✅ CREATE
 export const createTestSeries = async (req, res) => {
   try {
-    const { importantDates, ...rest } = req.body;
-    const payload = { ...rest, createdBy: req.user.id };
+    const payload = { ...withoutJsonFields(req.body), createdBy: req.user.id };
 
     if (req.uploadEntityId) payload._id = req.uploadEntityId;
 
-    if (importantDates !== undefined) {
-      try {
-        payload.importantDates = JSON.parse(importantDates);
-        validateImportantDates(payload.importantDates);
-      } catch (parseError) {
-        return res.status(400).json({
-          success: false,
-          message: `Invalid importantDates: ${parseError.message}`,
-        });
-      }
-    }
+    const jsonError = applyJsonFields(req.body, payload);
+    if (jsonError) return res.status(400).json({ success: false, message: jsonError });
 
     if (req.files?.image?.[0]) {
       payload.image = toUploadUrl(req.files.image[0]);
@@ -140,10 +141,11 @@ export const createTestSeries = async (req, res) => {
 // ✅ UPDATE
 export const updateTestSeries = async (req, res) => {
   try {
-    const { importantDates, ...rest } = req.body;
-    const payload = { ...rest };
+    const payload = withoutJsonFields(req.body);
 
-    if (importantDates !== undefined) payload.importantDates = JSON.parse(importantDates);
+    // Same rules as create. Each JSON field, when sent, replaces the whole object.
+    const jsonError = applyJsonFields(req.body, payload);
+    if (jsonError) return res.status(400).json({ success: false, message: jsonError });
 
     if (req.files?.image?.[0] || req.files?.notificationPdf?.[0]) {
       const existing = await TestSeries.findById(req.params.id);

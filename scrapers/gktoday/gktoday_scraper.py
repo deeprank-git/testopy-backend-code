@@ -35,6 +35,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse, urlunparse
 
+import sys
+
 from bs4 import BeautifulSoup, Tag
 from crawl4ai import (
     AsyncWebCrawler,
@@ -52,6 +54,9 @@ ARTICLE_CONCURRENCY = 4
 REQUEST_TIMEOUT_MS = 60_000
 MAX_RETRIES = 3
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # scrapers/, for article_text
+from article_text import inline_text, normalize_category  # noqa: E402
+
 logger = logging.getLogger("gktoday_scraper")
 
 
@@ -67,6 +72,9 @@ class Article:
     content: str = ""
     tags: list[str] = field(default_factory=list)
     image_link: str = ""
+    # The content as this scraper wrote it before the shared format; the dump
+    # uses it only to recognise unedited articles saved in that format.
+    legacy_content: str = ""
 
 
 @dataclass(slots=True)
@@ -559,7 +567,77 @@ def find_content_container(soup: BeautifulSoup) -> Tag | None:
     )
 
 
-def extract_content(soup: BeautifulSoup) -> str:
+def extract_content(soup: BeautifulSoup, title: str = "") -> str:
+    """The article body in the shared content format (scrapers/article_text.py):
+    "## " headings, "- " bullets (indented when nested), one paragraph per
+    block. The breadcrumb, the title and the comment form are left out."""
+    container = find_content_container(soup)
+    if container is None:
+        return ""
+
+    cloned_soup = BeautifulSoup(str(container), "lxml")
+    cloned = cloned_soup.body or cloned_soup
+    remove_noise(cloned)
+    for selector in (
+        "h1",
+        ".entry-title",
+        ".entry-meta",
+        ".post-meta",
+        ".posted-on",
+        ".cat-links",
+        ".tags-links",
+        "#respond",
+        ".comment-respond",
+        ".comment-reply-title",
+        ".comment-notes",
+        "[class*=breadcrumb]",
+    ):
+        for node in cloned.select(selector):
+            node.decompose()
+
+    skip_texts = {"home", title.strip().lower()}
+    blocks: list[str] = []
+    for element in cloned.select("p, h2, h3, h4, h5, blockquote, li"):
+        # Text inside a list item is written with that item; a box holding
+        # other blocks (e.g. "Important Facts for Exams") is written as those
+        # blocks, which this loop reaches on their own.
+        if element.find_parent("li") is not None and element.name != "li":
+            continue
+        if element.name != "li" and element.find(["p", "h2", "h3", "h4", "h5", "li"]) is not None:
+            continue
+        if element.name == "li":
+            own = BeautifulSoup(str(element), "lxml").li
+            for nested in own.find_all(["ul", "ol"]):
+                nested.decompose()
+            text = inline_text(own)
+            level = len(element.find_parents("li"))
+        else:
+            text = inline_text(element)
+        if not text or text.lower() in skip_texts:
+            continue
+        if text.lower().startswith(
+            ("your email address will not be published", "required fields are marked", "leave a reply", "category:")
+        ):
+            continue
+
+        if element.name in {"h2", "h3", "h4", "h5"}:
+            block = f"## {text}"
+        elif element.name == "li":
+            block = f"{'  ' * level}- {text}"
+        else:
+            block = text
+        # Consecutive bullets form one block (single newline between them).
+        if element.name == "li" and blocks and blocks[-1].lstrip().startswith("- "):
+            blocks[-1] += "\n" + block
+        elif not blocks or blocks[-1] != block:
+            blocks.append(block)
+
+    return "\n\n".join(blocks)
+
+
+def extract_legacy_content(soup: BeautifulSoup) -> str:
+    """How this scraper wrote content before the shared format (kept only so
+    the dump can recognise unedited articles saved that way)."""
     container = find_content_container(soup)
 
     if container is None:
@@ -636,23 +714,28 @@ def parse_article_page(
     if listing_data:
         title = title or listing_data.title
         date = date or listing_data.date
-        category = category or listing_data.category
-        category_link = (
-            category_link or listing_data.category_link
-        )
+        # The listing card names the article's own category ("Science &
+        # Technology"); the article page only has the site-wide one
+        # ("Current Affairs Today - …"), so the listing's comes first.
+        if listing_data.category:
+            category = listing_data.category
+            category_link = listing_data.category_link
         image_link = image_link or listing_data.image_link
+
+    tags = extract_tags(soup)
 
     return Article(
         title=title,
         url=normalize_article_url(url),
         date=date,
-        category=category,
+        category=normalize_category(category, tags),
         category_link=category_link,
         source=source,
         source_link=source_link,
-        content=extract_content(soup),
-        tags=extract_tags(soup),
+        content=extract_content(soup, title),
+        tags=tags,
         image_link=image_link,
+        legacy_content=extract_legacy_content(soup),
     )
 
 
