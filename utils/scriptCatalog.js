@@ -24,6 +24,10 @@ const dryRun = {
   label: "Dry run",
   description: "Show what would change without saving anything.",
 };
+// Where the server's daily cron jobs write their output (see the crontab).
+// Scripts with a `cronLog` file name get a "View Job Run log" button.
+export const CRON_LOG_DIR = () => process.env.SCRAPER_CRON_LOG_DIR || "/var/log/govt_prep/scrapers";
+
 // "2026-11-28" -> "28-11-2026", the scrapers' format.
 const dmy = (ymd) => ymd.split("-").reverse().join("-");
 
@@ -162,6 +166,7 @@ export const SCRIPTS = [
   },
   {
     key: "drishti-current-affairs",
+    cronLog: "drishti.log",
     name: "Fetch Drishti IAS current affairs",
     group: "Current affairs",
     description:
@@ -194,6 +199,7 @@ export const SCRIPTS = [
   },
   {
     key: "gktoday-current-affairs",
+    cronLog: "gktoday.log",
     name: "Fetch GKToday current affairs",
     group: "Current affairs",
     description:
@@ -257,11 +263,12 @@ export function normalizeOptions(script, raw = {}, { today = new Date() } = {}) 
 }
 
 // What the admin panel needs to draw a script (no command details).
-export const publicScript = ({ key, name, group, description, options }) => ({
+export const publicScript = ({ key, name, group, description, options, cronLog }) => ({
   key,
   name,
   group,
   description,
+  hasCronLog: Boolean(cronLog),
   options: options.map(({ key: k, type, label, description: d, min, required, accept }) => ({
     key: k,
     type,

@@ -4,7 +4,7 @@ import express from "express";
 import multer from "multer";
 import authMiddleware from "../middleware/authMiddleware.js";
 import authorize from "../middleware/authorize.js";
-import { getRun, listRuns, listScripts, runScript, stopScriptRun } from "../controllers/scriptController.js";
+import { getCronLog, getRun, listRuns, listScripts, runScript, stopScriptRun } from "../controllers/scriptController.js";
 
 const router = express.Router();
 
@@ -33,6 +33,7 @@ router.get("/", listScripts);
 router.get("/runs/:id", getRun);
 router.post("/runs/:id/stop", stopScriptRun);
 router.get("/:key/runs", listRuns);
+router.get("/:key/cron-log", getCronLog);
 router.post("/:key/run", withFiles, runScript);
 
 export default router;

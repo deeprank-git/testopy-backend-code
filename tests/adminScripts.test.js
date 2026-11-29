@@ -109,6 +109,42 @@ describe("/api/admin/scripts", () => {
     expect((await request(app).get("/api/admin/scripts")).status).toBe(401);
   });
 
+  it("shows the end of a script's scheduled-job log file", async () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || "/tmp", "cron-log-"));
+    const prev = process.env.SCRAPER_CRON_LOG_DIR;
+    process.env.SCRAPER_CRON_LOG_DIR = dir;
+    try {
+      const get = (key) => request(app).get(`/api/admin/scripts/${key}/cron-log`).set("Authorization", auth);
+
+      let res = await get("drishti-current-affairs");
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ exists: false, log: "" });
+
+      fs.writeFileSync(path.join(dir, "drishti.log"), "===== Scheduled run =====\nFound 7 articles.\n");
+      res = await get("drishti-current-affairs");
+      expect(res.body.data).toMatchObject({ exists: true, truncated: false, log: expect.stringContaining("Found 7 articles.") });
+
+      // Only the end of a big file, starting on a whole line.
+      fs.writeFileSync(path.join(dir, "drishti.log"), "x".repeat(LOG_MAX) + "\nlast line\n");
+      res = await get("drishti-current-affairs");
+      expect(res.body.data.truncated).toBe(true);
+      expect(res.body.data.log).toBe("last line\n");
+
+      expect((await get("testbook-import")).status).toBe(404); // no scheduled job
+      expect((await get("nope")).status).toBe(404);
+      const scripts = (await request(app).get("/api/admin/scripts").set("Authorization", auth)).body.data;
+      expect(scripts.filter((s) => s.hasCronLog).map((s) => s.key)).toEqual([
+        "drishti-current-affairs",
+        "gktoday-current-affairs",
+      ]);
+      expect(JSON.stringify(scripts)).not.toMatch(/\.log|govt_prep/); // no file paths
+    } finally {
+      process.env.SCRAPER_CRON_LOG_DIR = prev;
+      if (prev === undefined) delete process.env.SCRAPER_CRON_LOG_DIR;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("lists every real script with its options and no last run yet", async () => {
     const res = await request(app).get("/api/admin/scripts").set("Authorization", auth);
     expect(res.status).toBe(200);

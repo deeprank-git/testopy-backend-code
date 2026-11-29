@@ -1,9 +1,11 @@
 // controllers/scriptController.js — Admin → Scripts (see utils/scriptRunner.js)
 
+import fs from "fs/promises";
+import path from "path";
 import mongoose from "mongoose";
 import ScriptRun from "../models/ScriptRun.js";
-import { publicScript } from "../utils/scriptCatalog.js";
-import { findScript, getCatalog, ScriptRunError, startRun, stopRun } from "../utils/scriptRunner.js";
+import { CRON_LOG_DIR, publicScript } from "../utils/scriptCatalog.js";
+import { LOG_MAX, findScript, getCatalog, ScriptRunError, startRun, stopRun } from "../utils/scriptRunner.js";
 
 const RUN_SUMMARY = "-log"; // lists leave the (large) log out
 const STARTED_BY = { path: "startedBy", select: "name email" };
@@ -103,5 +105,35 @@ export const stopScriptRun = async (req, res) => {
     res.status(200).json({ success: true, message: "Stopping" });
   } catch (error) {
     serverError(res, "Error stopping run", error);
+  }
+};
+
+// ✅ GET /api/admin/scripts/:key/cron-log — the end of the server cron job's
+// log file for this script (the last LOG_MAX bytes). The file name comes from
+// the catalogue, never from the request.
+export const getCronLog = async (req, res) => {
+  const script = findScript(req.params.key);
+  if (!script?.cronLog) {
+    return res.status(404).json({ success: false, message: "This script has no scheduled job" });
+  }
+  const file = path.join(CRON_LOG_DIR(), path.basename(script.cronLog));
+  let handle;
+  try {
+    handle = await fs.open(file, "r");
+    const { size, mtime } = await handle.stat();
+    const length = Math.min(size, LOG_MAX);
+    const buf = Buffer.alloc(length);
+    await handle.read(buf, 0, length, size - length);
+    let log = buf.toString("utf8");
+    const truncated = size > length;
+    if (truncated) log = log.slice(log.indexOf("\n") + 1); // drop the cut-off first line
+    res.status(200).json({ success: true, data: { exists: true, log, truncated, updatedAt: mtime, size } });
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return res.status(200).json({ success: true, data: { exists: false, log: "", truncated: false, updatedAt: null, size: 0 } });
+    }
+    serverError(res, "Error reading the job log", error);
+  } finally {
+    await handle?.close();
   }
 };
