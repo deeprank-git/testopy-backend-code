@@ -40,10 +40,11 @@ GKTODAY_JOB="0 12 * * * (cd $SCRIPT_DIR/gktoday && $PYTHON gktoday_scraper.py &&
 DRISHTI_JOB="0 16 * * * (cd $BACKEND_DIR && $PYTHON scrapers/drishti/drishti_ias_scraper.py --output scrapers/drishti/drishti_articles.json && $PYTHON scrapers/drishti/drishti_dump.py scrapers/drishti/drishti_articles.json) >> $LOG_DIR/drishti.log 2>&1"
 
 # Merge into existing crontab, removing any previous scraper entries first
-# (current jobs, the marker comment, and the old run_gktoday/run_drishti lines).
+# (current jobs, the marker comment, and the old run_* / *_entry.py lines).
 (
   crontab -l 2>/dev/null \
     | grep -v -e "$MARKER" -e "gktoday_scraper.py" -e "drishti_ias_scraper.py" -e "run_gktoday" -e "run_drishti" \
+             -e "gktoday_entry" -e "drishti_entry" \
     || true
   echo "$MARKER (server time is UTC: 12:00 UTC = 17:30 IST, 16:00 UTC = 21:30 IST)"
   echo "$GKTODAY_JOB"
