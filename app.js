@@ -34,6 +34,9 @@ import currentAffairsAdminRoutes from "./routes/currentAffairsAdminRoutes.js";
 import mediaAdminRoutes from "./routes/mediaAdminRoutes.js";
 import pdfRoutes from "./routes/pdfRoutes.js";
 import pdfAdminRoutes from "./routes/pdfAdminRoutes.js";
+import typingTestRoutes from "./routes/typingTestRoutes.js";
+import typingAttemptRoutes from "./routes/typingAttemptRoutes.js";
+import typingAdminRoutes from "./routes/typingAdminRoutes.js";
 import pageRoutes from "./routes/pageRoutes.js";
 import pageAdminRoutes from "./routes/pageAdminRoutes.js";
 import reportAdminRoutes from "./routes/reportAdminRoutes.js";
@@ -110,6 +113,11 @@ app.use("/api/admin/media", mediaAdminRoutes);
 // ✅ STUDY-MATERIAL PDFs
 app.use("/api/pdfs", pdfRoutes);
 app.use("/api/admin/pdfs", pdfAdminRoutes);
+
+// ✅ TYPING TESTS
+app.use("/api/typing-tests", typingTestRoutes);
+app.use("/api/typing-attempts", typingAttemptRoutes);
+app.use("/api/admin/typing-tests", typingAdminRoutes);
 
 // ✅ STATIC PAGES (About/Contact etc.)
 app.use("/api/pages", pageRoutes);
