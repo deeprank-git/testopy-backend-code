@@ -128,6 +128,16 @@ export const SCRIPTS = [
     steps: (o) => [node("scripts/syncExamAlerts.js", flags(o, { noNotify: "--no-notify", dryRun: "--dry-run" }))],
   },
   {
+    key: "typing-seed",
+    name: "Add starter typing tests",
+    group: "Typing",
+    description:
+      "Adds the 15 starter typing tests (5 English, 5 Hindi, 5 Bengali). Tests that already exist are " +
+      "left as they are, so it's safe to run again.",
+    options: [dryRun],
+    steps: (o) => [node("scripts/seedTypingTests.js", flags(o, { dryRun: "--dry-run" }))],
+  },
+  {
     key: "category-logos",
     name: "Set category logos from image files",
     group: "Exams",

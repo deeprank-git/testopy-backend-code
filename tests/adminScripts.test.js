@@ -28,6 +28,7 @@ describe("script catalogue", () => {
     expect(SCRIPTS.map((s) => s.key)).toEqual([
       "testbook-import",
       "exam-alerts",
+      "typing-seed",
       "category-logos",
       "drishti-current-affairs",
       "gktoday-current-affairs",
@@ -46,6 +47,7 @@ describe("script catalogue", () => {
     expect(commands("exam-alerts", { noNotify: true, dryRun: true })).toEqual([
       ["node", "scripts/syncExamAlerts.js", "--no-notify", "--dry-run"],
     ]);
+    expect(commands("typing-seed", { dryRun: true })).toEqual([["node", "scripts/seedTypingTests.js", "--dry-run"]]);
     expect(commands("category-logos", { series: true }, { filesDir: "/tmp/x" })).toEqual([
       ["node", "scripts/importCategoryLogos.js", "/tmp/x", "--series"],
     ]);
