@@ -164,12 +164,36 @@ const fileInfo = async (f) => ({
   originalName: f.originalname,
 });
 
+const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
+
+const startsWithPdfMagic = async (absPath) => {
+  const fh = await fs.promises.open(absPath, "r");
+  try {
+    const { buffer, bytesRead } = await fh.read(Buffer.alloc(5), 0, 5, 0);
+    return bytesRead === 5 && buffer.toString("latin1") === "%PDF-";
+  } finally {
+    await fh.close();
+  }
+};
+
 // Returns an error message, or null if the uploaded files are acceptable.
-const checkUploadTypes = (req) => {
+// The browser-declared mimetype isn't trusted on its own: files are served
+// from /uploads by extension, so the extension (and, for PDFs, the content)
+// must match too — otherwise e.g. an .html file could be stored and served.
+const checkUploadTypes = async (req) => {
   const pdf = req.files?.pdfFile?.[0];
   const thumb = req.files?.pdfThumbnail?.[0];
-  if (pdf && pdf.mimetype !== "application/pdf") return "Only PDF files are allowed for the PDF file";
-  if (thumb && !thumb.mimetype.startsWith("image/")) return "Thumbnail must be an image";
+  if (pdf) {
+    const ext = path.extname(pdf.originalname).toLowerCase();
+    if (pdf.mimetype !== "application/pdf" || ext !== ".pdf") return "Only PDF files are allowed for the PDF file";
+    if (!(await startsWithPdfMagic(pdf.path))) return "The uploaded file is not a valid PDF";
+  }
+  if (thumb) {
+    const ext = path.extname(thumb.originalname).toLowerCase();
+    if (!thumb.mimetype.startsWith("image/") || !IMAGE_EXTENSIONS.includes(ext)) {
+      return "Thumbnail must be a JPG, PNG, WebP or GIF image";
+    }
+  }
   return null;
 };
 
@@ -199,7 +223,7 @@ export const adminListSubCategories = async (req, res) => {
 };
 
 export const adminCreatePdf = async (req, res) => {
-  const typeError = checkUploadTypes(req);
+  const typeError = await checkUploadTypes(req);
   if (typeError) return rejectUpload(req, res, 400, typeError);
   const pdf = req.files?.pdfFile?.[0];
   if (!pdf) return rejectUpload(req, res, 400, "PDF file is required");
@@ -224,7 +248,7 @@ export const adminCreatePdf = async (req, res) => {
 };
 
 export const adminUpdatePdf = async (req, res) => {
-  const typeError = checkUploadTypes(req);
+  const typeError = await checkUploadTypes(req);
   if (typeError) return rejectUpload(req, res, 400, typeError);
 
   try {
@@ -296,12 +320,16 @@ export const getPdfBySlug = async (req, res) => {
       .lean();
     if (!pdf) return res.status(404).json({ success: false, message: "PDF not found" });
 
-    const related = await Pdf.find({ category: pdf.category?._id, isActive: true, _id: { $ne: pdf._id } })
-      .sort({ createdAt: -1 })
-      .limit(4)
-      .select(PUBLIC_SELECT)
-      .populate("category", "name slug")
-      .lean();
+    // No category (e.g. it was deleted) -> no "related" list, rather than
+    // letting an undefined filter match arbitrary PDFs.
+    const related = pdf.category?._id
+      ? await Pdf.find({ category: pdf.category._id, isActive: true, _id: { $ne: pdf._id } })
+          .sort({ createdAt: -1 })
+          .limit(4)
+          .select(PUBLIC_SELECT)
+          .populate("category", "name slug")
+          .lean()
+      : [];
     res.status(200).json({ success: true, data: pdf, related });
   } catch (error) {
     serverError(res, "Error fetching PDF", error);

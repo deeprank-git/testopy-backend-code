@@ -255,3 +255,55 @@ describe("public PDFs", () => {
     expect((await request(app).get("/api/pdfs/gone/download")).status).toBe(404);
   });
 });
+
+describe("hardening", () => {
+  it("rejects a file declared as PDF but named .html", async () => {
+    const res = await request(app)
+      .post("/api/admin/pdfs")
+      .set("Authorization", bearer(admin))
+      .field("title", "x")
+      .field("category", String(ssc._id))
+      .attach("pdfFile", await makePdf(1), { filename: "evil.html", contentType: "application/pdf" });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/only pdf/i);
+    expect(await Pdf.countDocuments()).toBe(0);
+  });
+
+  it("rejects a .pdf whose content is not a PDF", async () => {
+    const res = await request(app)
+      .post("/api/admin/pdfs")
+      .set("Authorization", bearer(admin))
+      .field("title", "x")
+      .field("category", String(ssc._id))
+      .attach("pdfFile", Buffer.from("<script>alert(1)</script>"), {
+        filename: "fake.pdf",
+        contentType: "application/pdf",
+      });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/not a valid pdf/i);
+  });
+
+  it("rejects a thumbnail without an image extension", async () => {
+    const res = await createViaApi().then(() =>
+      request(app)
+        .post("/api/admin/pdfs")
+        .set("Authorization", bearer(admin))
+        .field("title", "y")
+        .field("category", String(ssc._id))
+        .attach("pdfFile", Buffer.from("%PDF-1.4\n"), { filename: "a.pdf", contentType: "application/pdf" })
+        .attach("pdfThumbnail", Buffer.from("x"), { filename: "t.svg", contentType: "image/svg+xml" })
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/thumbnail/i);
+  });
+
+  it("returns no related PDFs when the category was deleted", async () => {
+    await seedPdf(ssc, { slug: "orphan" });
+    const other = await Category.create({ name: "Other" });
+    await seedPdf(other, { slug: "unrelated" });
+    await Category.deleteOne({ _id: ssc._id });
+    const res = await request(app).get("/api/pdfs/orphan");
+    expect(res.status).toBe(200);
+    expect(res.body.related).toEqual([]);
+  });
+});
