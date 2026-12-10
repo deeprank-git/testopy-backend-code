@@ -32,6 +32,8 @@ import leaderboardRoutes from "./routes/leaderboardRoutes.js";
 import currentAffairsRoutes from "./routes/currentAffairsRoutes.js";
 import currentAffairsAdminRoutes from "./routes/currentAffairsAdminRoutes.js";
 import mediaAdminRoutes from "./routes/mediaAdminRoutes.js";
+import pdfRoutes from "./routes/pdfRoutes.js";
+import pdfAdminRoutes from "./routes/pdfAdminRoutes.js";
 import pageRoutes from "./routes/pageRoutes.js";
 import pageAdminRoutes from "./routes/pageAdminRoutes.js";
 import reportAdminRoutes from "./routes/reportAdminRoutes.js";
@@ -104,6 +106,10 @@ app.use("/api/admin/current-affairs", currentAffairsAdminRoutes);
 
 // ✅ MEDIA (upload)
 app.use("/api/admin/media", mediaAdminRoutes);
+
+// ✅ STUDY-MATERIAL PDFs
+app.use("/api/pdfs", pdfRoutes);
+app.use("/api/admin/pdfs", pdfAdminRoutes);
 
 // ✅ STATIC PAGES (About/Contact etc.)
 app.use("/api/pages", pageRoutes);
