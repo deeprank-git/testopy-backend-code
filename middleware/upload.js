@@ -28,6 +28,8 @@ const SUBFOLDER_BY_FIELDNAME = {
   notificationPdf: "notificationPDF",
   categoryImage: "category_image",
   currentAffairsImage: "current_affairs_image",
+  pdfFile: "pdfs",
+  pdfThumbnail: "pdf_thumbnails",
 };
 
 const storage = multer.diskStorage({
@@ -70,6 +72,15 @@ const upload = multer({
 // never need to know or duplicate the subfolder mapping themselves.
 export const toUploadUrl = (file) =>
   "/uploads/" + path.relative(UPLOAD_DIR, file.path).split(path.sep).join("/");
+
+// Absolute disk path for a stored "/uploads/..." URL or an UPLOAD_DIR-relative
+// path, or null if it would escape UPLOAD_DIR.
+export const uploadPathFromUrl = (urlOrRel) => {
+  if (!urlOrRel) return null;
+  const rel = String(urlOrRel).replace(/^\/?uploads\//, "");
+  const abs = path.resolve(UPLOAD_DIR, rel);
+  return abs.startsWith(UPLOAD_DIR + path.sep) ? abs : null;
+};
 
 export { UPLOAD_DIR };
 export default upload;
