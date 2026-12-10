@@ -99,3 +99,58 @@ describe("scoreTyping", () => {
     expect(score("a b c", "x y z").netWpm).toBe(0);
   });
 });
+
+describe("half mistakes (SSC-style)", () => {
+  const P = "The Constitution of India is the supreme law";
+  const half = (typed) => {
+    const r = score(P, typed);
+    return { minor: r.minorMistakes, major: r.majorMistakes, review: r.review.filter((x) => x.status !== "correct") };
+  };
+
+  it("counts a missing space between two words as one half mistake", () => {
+    expect(half("The Constitution ofIndia is the supreme law")).toEqual({
+      minor: 1,
+      major: 0,
+      review: [{ expected: "of India", typed: "ofIndia", status: "minor", note: "spacing" }],
+    });
+  });
+
+  it("counts an extra space inside a word as one half mistake", () => {
+    expect(half("The Consti tution of India is the supreme law")).toEqual({
+      minor: 1,
+      major: 0,
+      review: [{ expected: "Constitution", typed: "Consti tution", status: "minor", note: "spacing" }],
+    });
+  });
+
+  it("counts two swapped words as one half mistake", () => {
+    expect(half("The Constitution India of is the supreme law")).toEqual({
+      minor: 1,
+      major: 0,
+      review: [{ expected: "of India", typed: "India of", status: "minor", note: "transposed" }],
+    });
+  });
+
+  it("counts a word typed twice as one half mistake", () => {
+    expect(half("The Constitution of of India is the supreme law")).toEqual({
+      minor: 1,
+      major: 0,
+      review: [{ expected: "", typed: "of", status: "minor", note: "repeated" }],
+    });
+  });
+
+  it("still counts a genuinely wrong joined word as full mistakes", () => {
+    expect(half("The Constitution ofIndja is the supreme law").major).toBeGreaterThan(0);
+  });
+
+  it("works for Hindi too", () => {
+    const r = score("भारत का संविधान", "भारतका संविधान");
+    expect(r).toMatchObject({ minorMistakes: 1, majorMistakes: 0 });
+  });
+
+  it("keeps the pass/accuracy maths sane", () => {
+    const r = score(P, "The Constitution ofIndia is the supreme law");
+    expect(r.accuracy).toBeGreaterThan(90);
+    expect(r.netWpm).toBeGreaterThan(0);
+  });
+});
