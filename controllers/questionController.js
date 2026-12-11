@@ -79,10 +79,19 @@ export const createQuestion = async (req, res) => {
         message: "test not found",
       });
     }
-    if (!testDoc.sections.id(section)) {
+    const sectionDoc = testDoc.sections.id(section);
+    if (!sectionDoc) {
       return res.status(400).json({
         success: false,
         message: "section does not belong to this test",
+      });
+    }
+
+    const existing = await Question.countDocuments({ test, section, isActive: true });
+    if (existing >= sectionDoc.no_of_questions) {
+      return res.status(400).json({
+        success: false,
+        message: `Section "${sectionDoc.name}" already has its ${sectionDoc.no_of_questions} questions`,
       });
     }
 
@@ -341,10 +350,29 @@ export const bulkCreateQuestions = async (req, res) => {
       });
     }
 
-    // 2. Insert all questions
+    // 2. Enforce each section's configured no_of_questions, counting questions
+    //    already in the section. Reject the whole upload so nothing is half-added.
+    const newCountByTestSection = {}; // `${testId}:${sectionId}` -> rows in this upload
+    for (const q of questions) {
+      const key = `${q.test}:${q.section}`;
+      newCountByTestSection[key] = (newCountByTestSection[key] || 0) + 1;
+    }
+    for (const [key, newCount] of Object.entries(newCountByTestSection)) {
+      const [testId, sectionId] = key.split(":");
+      const sectionDoc = testCache[testId].sections.id(sectionId);
+      const existing = await Question.countDocuments({ test: testId, section: sectionId, isActive: true });
+      if (existing + newCount > sectionDoc.no_of_questions) {
+        return res.status(400).json({
+          success: false,
+          message: `Section "${sectionDoc.name}" allows ${sectionDoc.no_of_questions} questions; it already has ${existing} and the CSV adds ${newCount}`,
+        });
+      }
+    }
+
+    // 3. Insert all questions
     const insertedQuestions = await Question.insertMany(questions);
 
-    // 3. Recalculate totals for every affected test
+    // 4. Recalculate totals for every affected test
     const affectedTestIds = [...new Set(insertedQuestions.map((q) => String(q.test)))];
     await Promise.all(affectedTestIds.map((testId) => recalcTestTotals(testId)));
 
