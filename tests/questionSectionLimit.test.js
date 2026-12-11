@@ -82,6 +82,72 @@ describe("section question limit — bulk upload", () => {
   });
 });
 
+const makeQuestion = (sectionName, extra = {}) =>
+  Question.create({
+    test: test._id,
+    section: test.sections.find((s) => s.name === sectionName)._id,
+    questionText: "q",
+    options: ["a", "b", "c", "d"].map((text) => ({ text })),
+    correctAnswer: 0,
+    ...extra,
+  });
+
+const patch = (id, body) =>
+  request(app).patch(`/api/admin/questions/${id}`).set("Authorization", bearer(admin)).send(body);
+
+describe("section question limit — edit", () => {
+  const sectionId = (name) => String(test.sections.find((s) => s.name === name)._id);
+
+  it("rejects moving a question into a full section", async () => {
+    await makeQuestion("Maths");
+    await makeQuestion("Maths");
+    const english = await makeQuestion("English");
+
+    const res = await patch(english._id, { section: sectionId("Maths") });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/Maths/);
+    expect(String((await Question.findById(english._id)).section)).toBe(sectionId("English"));
+  });
+
+  it("allows moving a question into a section with room", async () => {
+    await makeQuestion("Maths");
+    const english = await makeQuestion("English");
+
+    const res = await patch(english._id, { section: sectionId("Maths") });
+
+    expect(res.status).toBe(200);
+  });
+
+  it("allows editing a question in a full section without moving it", async () => {
+    const q = await makeQuestion("Maths");
+    await makeQuestion("Maths");
+
+    const res = await patch(q._id, { questionText: "edited" });
+
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects a section that does not belong to the test", async () => {
+    const english = await makeQuestion("English");
+
+    const res = await patch(english._id, { section: String(new mongoose.Types.ObjectId()) });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects reactivating a deleted question into a full section", async () => {
+    const deleted = await makeQuestion("Maths", { isActive: false });
+    await makeQuestion("Maths");
+    await makeQuestion("Maths");
+
+    const res = await patch(deleted._id, { isActive: true });
+
+    expect(res.status).toBe(400);
+    expect((await Question.findById(deleted._id)).isActive).toBe(false);
+  });
+});
+
 describe("section question limit — single create", () => {
   it("rejects a question when the section is already full", async () => {
     const mathsId = test.sections.find((s) => s.name === "Maths")._id;
