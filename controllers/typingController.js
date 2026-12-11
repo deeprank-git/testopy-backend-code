@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 import mongoose from "mongoose";
-import TypingTest from "../models/TypingTest.js";
+import TypingTest, { TYPING_LANGUAGES } from "../models/TypingTest.js";
 import TypingAttempt from "../models/TypingAttempt.js";
 import { scoreTyping } from "../utils/typingScore.js";
 import { escapeRegex } from "../utils/escapeRegex.js";
@@ -40,7 +40,7 @@ const buildTestFilter = (query, { admin = false } = {}) => {
   if (!admin) filter.isActive = true;
   else if (query.status === "published") filter.isActive = true;
   else if (query.status === "draft") filter.isActive = false;
-  if (["en", "hi", "bn"].includes(query.language)) filter.language = query.language;
+  if (TYPING_LANGUAGES.includes(query.language)) filter.language = query.language;
   if (query.category && mongoose.isValidObjectId(query.category)) filter.category = query.category;
   if (query.q && String(query.q).trim()) {
     const rx = new RegExp(escapeRegex(String(query.q).trim()), "i");
