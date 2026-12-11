@@ -690,7 +690,7 @@ export const getMyAttempts = async (req, res) => {
     const attempts = await TestAttempt.find({ user: req.user.id })
       .populate({
         path: "test",
-        select: "title duration totalMarks testSeries",
+        select: "title duration totalMarks testSeries paperType",
         populate: { path: "testSeries", select: "name image" },
       })
       .sort({ createdAt: -1 })
