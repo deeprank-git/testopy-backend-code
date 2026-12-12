@@ -35,6 +35,27 @@ describe("parseDateRange", () => {
   );
 });
 
+describe("parseDateRange with a nearby date for year-less days", () => {
+  it.each([
+    ["21st September", "2026-07-01", "2026-09-21", "2026-09-21"],
+    ["27th September onwards", "2026-07-01", "2026-09-27", "2026-09-27"],
+    ["10 to 14 August", "2026-06-01", "2026-08-10", "2026-08-14"],
+    // The closest year wins, so a cycle spanning New Year stays in order.
+    ["5th January", "2026-11-20", "2027-01-05", "2027-01-05"],
+    ["20th December", "2027-01-10", "2026-12-20", "2026-12-20"],
+  ])("%s near %s", (text, near, from, to) => {
+    expect(parseDateRange(text, { near })).toEqual({ from, to });
+  });
+
+  it("still prefers a year that is written", () => {
+    expect(parseDateRange("21st September 2025", { near: "2026-07-01" })).toEqual({ from: "2025-09-21", to: "2025-09-21" });
+  });
+
+  it("returns null without a nearby date", () => {
+    expect(parseDateRange("21st September")).toBeNull();
+  });
+});
+
 const page = `
 <h2>SSC CGL 2026: Overview</h2>
 <table>
@@ -74,7 +95,8 @@ describe("parseExamPage", () => {
         "Notification Release Date": { from: "2026-05-21", to: "2026-05-21" },
         "Last Date to Apply": { from: "2026-06-22", to: "2026-06-22" },
         // Multi-cycle rows (3+ cells) are ignored: the old cycle's dates would be stale.
-        "City Intimation Slip": { text: "21st September" },
+        // No year written: taken from the page's other dates (all 2026).
+        "City Intimation Slip": { from: "2026-09-21", to: "2026-09-21" },
         "Tier 1 Exam Date": { from: "2026-09-30", to: "2026-10-30" },
         "Tier 2 Exam Date": { text: "December 2026" },
         Interview: { text: "TBA" },

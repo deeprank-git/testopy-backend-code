@@ -93,10 +93,23 @@ function findDateTokens(text) {
   return tokens.sort((a, b) => a.start - b.start);
 }
 
+// Year for a day written without one ("21st September"): of the years around
+// `near` (YYYY-MM-DD, the middle of the page's other dates), the one that puts
+// the day closest to it. So "5th January" near November 2026 is January 2027.
+function closestYear(m, d, near) {
+  const y = Number(near.slice(0, 4));
+  const at = Date.parse(`${near}T00:00:00Z`);
+  return [y - 1, y, y + 1].reduce((best, c) =>
+    Math.abs(Date.UTC(c, m - 1, d) - at) < Math.abs(Date.UTC(best, m - 1, d) - at) ? c : best
+  );
+}
+
 // Free text -> { from, to } ("YYYY-MM-DD") or null when it isn't an exact day.
 // Mentions joined by "to"/"-" form a range; mentions placed side by side are
 // revisions (Testbook keeps the struck-out old date), so the LAST one wins.
-export function parseDateRange(raw) {
+// With `near`, a day written without a year gets the closest year to it;
+// without it such a day isn't an exact date.
+export function parseDateRange(raw, { near } = {}) {
   const text = raw.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
   if (!text) return null;
   const tokens = findDateTokens(text);
@@ -116,8 +129,11 @@ export function parseDateRange(raw) {
   const { from, to } = ranges.at(-1);
 
   // "23rd June to 25th June 2026": the year written once applies to both ends.
-  const year = to.y ?? from.y;
-  if (!year) return null;
+  let year = to.y ?? from.y;
+  if (!year) {
+    if (!near) return null;
+    year = closestYear(from.m, from.d, near);
+  }
   const fromIso = toIso(from.y ?? year, from.m, from.d);
   const toIsoStr = toIso(to.y ?? year, to.m, to.d);
   if (!fromIso || !toIsoStr || fromIso > toIsoStr) return null;
@@ -210,6 +226,16 @@ export function parseExamPage(html, examName) {
     .map((t) => ({ ...t, isDateTable: DATE_TABLE_HEADING.test(t.heading), isOverview: /overview/i.test(t.heading) }))
     .sort((a, b) => b.isDateTable - a.isDateTable);
 
+  // The middle of every exact date the page writes with a year: the
+  // reference for days it writes without one ("21st September").
+  const datedDays = tables
+    .flatMap((t) => rowsOf(t.html))
+    .filter((r) => r.cells.length === 2)
+    .map((r) => parseDateRange(r.cells[1])?.from)
+    .filter(Boolean)
+    .sort();
+  const near = datedDays[Math.floor(datedDays.length / 2)];
+
   for (const { html: tableHtml, isDateTable, isOverview } of tables) {
     for (const row of rowsOf(tableHtml)) {
       if (row.cells.length !== 2) continue;
@@ -222,7 +248,7 @@ export function parseExamPage(html, examName) {
       }
 
       if (!isDateTable && !DATE_LABEL.test(label)) continue;
-      const range = parseDateRange(value);
+      const range = parseDateRange(value, { near });
       let entry;
       if (range) {
         const note = noteFor(value);
