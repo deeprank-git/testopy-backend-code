@@ -1,6 +1,7 @@
 // controllers/settingController.js
 
 import Setting from "../models/Setting.js";
+import { clearMaintenanceCache } from "../middleware/maintenance.js";
 
 // ✅ GET /api/settings — public, frontend needs this before login even happens
 // (site name, logo, maintenance banner, etc.)
@@ -31,6 +32,7 @@ export const updateSettings = async (req, res) => {
     if (maintenanceMode !== undefined) settings.maintenanceMode = maintenanceMode;
 
     await settings.save();
+    clearMaintenanceCache();
 
     res.status(200).json({ success: true, message: "Settings updated", data: settings });
   } catch (error) {

@@ -9,6 +9,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { maintenanceGate } from './middleware/maintenance.js';
 
 import userRouter from './routes/authRoutes.js';
 
@@ -90,6 +91,9 @@ app.use(express.json());
 
 // ✅ Serve uploaded media (images/videos/pdfs) statically
 app.use("/uploads", express.static(UPLOAD_DIR));
+
+// Admin Settings → Maintenance Mode: 503 for everyone but admins.
+app.use('/api', maintenanceGate);
 
 // ✅ AUTH
 app.use('/api/auth', userRouter);
