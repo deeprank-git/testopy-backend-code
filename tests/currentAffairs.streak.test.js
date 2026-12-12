@@ -185,3 +185,35 @@ describe("GET /api/current-affairs/:id view count", () => {
     expect((await CurrentAffairs.findById(article._id)).views).toBe(0);
   });
 });
+
+describe("GET /api/current-affairs ?fields=summary", () => {
+  it("leaves out each article's full content", async () => {
+    await createArticle({ summary: "Short" });
+    const full = await request(app).get("/api/current-affairs");
+    expect(full.body.data[0].content).toBe("Full article content...");
+
+    const res = await request(app).get("/api/current-affairs?fields=summary");
+    expect(res.status).toBe(200);
+    expect(res.body.data[0].title).toBe("Union Budget Highlights");
+    expect(res.body.data[0].summary).toBe("Short");
+    expect(res.body.data[0].content).toBeUndefined();
+  });
+});
+
+describe("POST /api/current-affairs/:id/view", () => {
+  it("counts one view without auth", async () => {
+    const article = await createArticle();
+    const res = await request(app).post(`/api/current-affairs/${article._id}/view`);
+    expect(res.status).toBe(204);
+    expect((await CurrentAffairs.findById(article._id)).views).toBe(1);
+  });
+
+  it("404s drafts, archived and unknown articles", async () => {
+    const draft = await createArticle({ isPublished: false });
+    const archived = await createArticle({ isActive: false });
+    for (const id of [draft._id, archived._id, new mongoose.Types.ObjectId(), "not-an-id"]) {
+      expect((await request(app).post(`/api/current-affairs/${id}/view`)).status).toBe(404);
+    }
+    expect((await CurrentAffairs.findById(draft._id)).views).toBe(0);
+  });
+});

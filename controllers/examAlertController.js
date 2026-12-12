@@ -39,19 +39,25 @@ const badRequest = (res, message) => res.status(400).json({ success: false, mess
 // ✅ GET /api/exam-alerts — public; active only, latest date first.
 // Optional: ?type= ?category= ?month=YYYY-MM ?monthOfYear=MM (any year)
 //   ?status=upcoming|past (against ?today=YYYY-MM-DD, the viewer's day)
+//   ?testSeries= (one exam's alerts)
 //   ?page=1.. ?limit=1..50 (default 10) — without page, every match is returned.
 export const getExamAlerts = async (req, res) => {
   try {
-    const { type, category, month, monthOfYear, status } = req.query;
+    const { type, category, month, monthOfYear, status, testSeries } = req.query;
+    const empty = () =>
+      res.status(200).json({ success: true, count: 0, total: 0, page: 1, totalPages: 1, data: [] });
     const clauses = [{ isActive: true }];
 
     if (type) clauses.push({ type: String(type) });
 
     if (category) {
-      if (!mongoose.isValidObjectId(category)) {
-        return res.status(200).json({ success: true, count: 0, total: 0, page: 1, totalPages: 1, data: [] });
-      }
+      if (!mongoose.isValidObjectId(category)) return empty();
       clauses.push({ category });
+    }
+
+    if (testSeries) {
+      if (!mongoose.isValidObjectId(testSeries)) return empty();
+      clauses.push({ testSeries });
     }
 
     if (month) {

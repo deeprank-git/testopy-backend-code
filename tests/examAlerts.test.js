@@ -162,6 +162,22 @@ describe("GET /api/exam-alerts/:id (public)", () => {
     expect((await request(app).get("/api/exam-alerts/not-an-id")).status).toBe(404);
   });
 
+  it("lists one exam's alerts with ?testSeries=", async () => {
+    const ssc = await Category.create({ name: "SSC" });
+    const cgl = await seedSeries(ssc);
+    const chsl = await seedSeries(ssc, { name: "SSC CHSL" });
+    await ExamAlert.create([
+      { title: "CGL Admit Card", dateLabel: "Admit Card", type: "admit_card", date: day("2026-12-20"), testSeries: cgl._id },
+      { title: "CGL Result", dateLabel: "Result", type: "result", date: day("2027-02-01"), testSeries: cgl._id },
+      { title: "CHSL Result", dateLabel: "Result", type: "result", date: day("2027-02-01"), testSeries: chsl._id },
+    ]);
+    const titles = async (qs) =>
+      (await request(app).get(`/api/exam-alerts?${qs}`)).body.data.map((a) => a.title);
+
+    expect(await titles(`testSeries=${cgl._id}`)).toEqual(["CGL Result", "CGL Admit Card"]);
+    expect(await titles("testSeries=not-an-id")).toEqual([]);
+  });
+
   it("still serves /summary", async () => {
     expect((await request(app).get("/api/exam-alerts/summary")).status).toBe(200);
   });
