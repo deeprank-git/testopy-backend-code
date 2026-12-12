@@ -7,3 +7,6 @@
 
 process.env.JWT_SECRET = "test-secret-do-not-use-in-prod";
 process.env.JWT_EXPIRES_IN = "1h";
+// Auth rate limits would trip in files that register or log in many times;
+// tests/authRateLimit.test.js switches them back on.
+process.env.AUTH_RATE_LIMIT = "off";

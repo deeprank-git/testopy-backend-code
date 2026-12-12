@@ -8,6 +8,7 @@
 
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 
 import userRouter from './routes/authRoutes.js';
 
@@ -56,6 +57,17 @@ import statsRoutes from "./routes/statsRoutes.js";
 import { UPLOAD_DIR } from "./middleware/upload.js";
 
 const app = express();
+
+// Behind Nginx in production (one proxy hop, see deployment.md), so req.ip
+// should come from X-Forwarded-For. Without this every visitor would share
+// Nginx's IP and the per-IP rate limits would lock out everyone at once.
+// TRUST_PROXY overrides it (a number of hops, or "false").
+const trustProxy = process.env.TRUST_PROXY ?? (process.env.NODE_ENV === "production" ? "1" : "false");
+app.set("trust proxy", /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === "true");
+
+// Security headers. cross-origin resource policy is relaxed because the
+// frontend, on another origin, shows images and files from /uploads.
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 
 app.use(cors({
   origin: function (origin, callback) {
