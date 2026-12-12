@@ -6,6 +6,8 @@ import User from "../models/Users.js";
 import Test from "../models/Test.js";
 import Question from "../models/Question.js";
 import TestAttempt from "../models/TestAttempt.js";
+import Category from "../models/Category.js";
+import TestSeries from "../models/TestSeries.js";
 import generateToken from "../utils/generateToken.js";
 
 const MINUTE_MS = 60 * 1000;
@@ -23,9 +25,12 @@ const tokenFor = (user) => generateToken(user._id.toString(), user.role);
 
 const createTest = async (overrides = {}) => {
   const section = { name: "Section A", no_of_questions: 1, no_of_marks: 1, duration: 10 };
+  // A live exam and category, so students can start the test.
+  const category = await Category.create({ name: `Cat ${new mongoose.Types.ObjectId()}` });
+  const series = await TestSeries.create({ name: `Exam ${new mongoose.Types.ObjectId()}`, category: category._id, isPublished: true });
   return Test.create({
     title: "Sample Mock Test",
-    testSeries: new mongoose.Types.ObjectId(),
+    testSeries: series._id,
     sections: [section],
     duration: section.duration,
     totalQuestions: 1,

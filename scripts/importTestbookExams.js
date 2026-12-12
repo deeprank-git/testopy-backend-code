@@ -73,6 +73,15 @@ export function parseCategories(html) {
 }
 
 // categories: [{ id, title, targets: [testbook target] }] in display order.
+// Catalogue entries that aren't exams: subject pages, and entries Testbook
+// marks as retired. Matched on the whole title (case and spaces ignored), so
+// "English Teacher" is still imported.
+const NOT_EXAMS = new Set(["current affairs", "english"]);
+export const isNotAnExam = (name) => {
+  const n = name.trim().replace(/\s+/g, " ").toLowerCase();
+  return NOT_EXAMS.has(n) || /\(not in use\)/.test(n);
+};
+
 // A target can belong to several super groups; it goes only under its primary
 // one (TestSeries.slug is globally unique, so it can't be duplicated per category).
 export function buildImportPlan(categories, { includeEmpty = false } = {}) {
@@ -84,7 +93,7 @@ export function buildImportPlan(categories, { includeEmpty = false } = {}) {
     for (const target of category.targets) {
       const name = target.properties?.title?.trim();
       const slug = name && slugify(name);
-      if (!slug || placed.has(slug)) continue;
+      if (!slug || placed.has(slug) || isNotAnExam(name)) continue;
 
       const primary = target.properties.superGroupInfo?.find((s) => s.isPrimary)?._id;
       const home = primary && categoryIds.has(primary) ? primary : category.id;

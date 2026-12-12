@@ -72,6 +72,32 @@ describe("buildImportPlan", () => {
   });
 });
 
+describe("buildImportPlan skips entries that aren't exams", () => {
+  it("drops subject pages and retired entries", () => {
+    const cats = [
+      {
+        id: SSC,
+        title: "SSC Exams",
+        targets: [
+          target("t1", "SSC CGL", SSC),
+          target("x1", "Current Affairs", SSC),
+          target("x2", " english ", SSC),
+          target("x3", "EMRS Staff Nurse (Not in Use)", SSC),
+          target("x4", "Old Exam (not in use)", SSC),
+        ],
+      },
+    ];
+    expect(buildImportPlan(cats)[0].exams.map((e) => e.name)).toEqual(["SSC CGL"]);
+  });
+
+  it("keeps real exams that merely contain those words", () => {
+    const cats = [
+      { id: SSC, title: "SSC Exams", targets: [target("t1", "English Teacher", SSC), target("t2", "Current Affairs Quiz Officer", SSC)] },
+    ];
+    expect(buildImportPlan(cats)[0].exams.map((e) => e.name)).toEqual(["English Teacher", "Current Affairs Quiz Officer"]);
+  });
+});
+
 describe("importPlan (add only)", () => {
   it("creates categories (appended after existing order) and unpublished series with testbookIds", async () => {
     await Category.create({ name: "Existing", order: 4 });

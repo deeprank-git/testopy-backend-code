@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import TestAttempt from "../models/TestAttempt.js";
 import Question from "../models/Question.js";
 import Test from "../models/Test.js";
+import { isSeriesLive } from "../utils/liveContent.js";
 
 // ---------- helpers ----------
 
@@ -167,7 +168,8 @@ export const startTest = async (req, res) => {
     if (!test || !test.isActive) {
       return res.status(404).json({ success: false, message: "Test not found" });
     }
-    if (req.user.role !== "admin" && !test.isPublished) {
+    // Students also need the test's exam and category to be live.
+    if (req.user.role !== "admin" && (!test.isPublished || !(await isSeriesLive(test.testSeries)))) {
       return res.status(404).json({ success: false, message: "Test not found" });
     }
 
@@ -625,11 +627,11 @@ export const getLeaderboard = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid testId" });
     }
 
-    const test = await Test.findById(testId).select("title totalMarks isActive isPublished");
+    const test = await Test.findById(testId).select("title totalMarks isActive isPublished testSeries");
     if (!test || !test.isActive) {
       return res.status(404).json({ success: false, message: "Test not found" });
     }
-    if (req.user?.role !== "admin" && !test.isPublished) {
+    if (req.user?.role !== "admin" && (!test.isPublished || !(await isSeriesLive(test.testSeries)))) {
       return res.status(404).json({ success: false, message: "Test not found" });
     }
 
