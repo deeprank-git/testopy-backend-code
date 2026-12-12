@@ -120,6 +120,56 @@ describe("parseExamPage", () => {
   });
 });
 
+describe("parseExamPage skips rows that aren't event dates", () => {
+  const table = (rows) =>
+    `<h2>Exam Dates</h2><table>${rows.map(([l, v]) => `<tr><td>${l}</td><td>${v}</td></tr>`).join("")}</table>`;
+  const labels = (rows) => Object.keys(parseExamPage(table(rows), "X").importantDates);
+
+  it("drops application fees, applicant counts and timings", () => {
+    expect(
+      labels([
+        ["Exam Date", "12th September 2026"],
+        ["SC/ST/PwBD candidates", "Rs.100(expected)"],
+        ["Other Candidates", "₹ 600"],
+        ["Category of candidate", "Application Fee to be paid (Expected)"],
+        ["Number of Applicants", "70000 (Tentative)"],
+        ["Total Vacancies", "1,250"],
+        ["Shift Timing", "To be announced"],
+      ])
+    ).toEqual(["Exam Date"]);
+  });
+
+  it("drops rows whose label is itself a date fragment", () => {
+    expect(labels([["28th July,", "27th August 2026"], ["Admit Card", "20th August 2026"]])).toEqual(["Admit Card"]);
+  });
+
+  it("keeps real events that have no usual date word", () => {
+    expect(
+      labels([
+        ["Paper I", "12th September 2026"],
+        ["Viva Voce", "October 2026"],
+        ["Group Discussion", "To be announced"],
+        ["Age Cut-off Date", "1st August 2026"],
+        ["Application Fee Payment", "28th July 2026"],
+        ["Fee Payment Last Date", "26th June 2026"],
+        ["Final Selection of candidates", "To be Announced"],
+        ["Release of Provisionally Selected Candidates List", "30th September 2026"],
+        ["Application End Date", "30th April 2026 (Without Late Fee)"],
+      ])
+    ).toEqual([
+      "Paper I",
+      "Viva Voce",
+      "Group Discussion",
+      "Age Cut-off Date",
+      "Application Fee Payment",
+      "Fee Payment Last Date",
+      "Final Selection of candidates",
+      "Release of Provisionally Selected Candidates List",
+      "Application End Date",
+    ]);
+  });
+});
+
 describe("fillExamDetails", () => {
   const plan = [
     {

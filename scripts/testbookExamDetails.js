@@ -209,6 +209,22 @@ function dateTextFor(value) {
   return text && (MONTH_WORD.test(text) || STATUS_TEXT.test(text)) ? text : "";
 }
 
+// Rows in date tables that aren't event dates: fee amounts, counts,
+// timings, and rows whose label is a broken-off date ("28th July,"). A row
+// whose value has a date is kept unless its whole label is a known non-event,
+// so "Application Fee Payment: 28th July 2026" stays.
+const AMOUNT_TEXT = /(?:\brs\.?|₹|\binr\b)\s*\d/i;
+const FEE_WORD = /\bfees?\b/i;
+const COUNT_TEXT = /^\s*[\d,]+\s*(?:\([^)]*\))?\s*$/;
+const NOT_EVENT_LABEL =
+  /^\s*(?:number of (?:applicants|candidates|posts|vacancies)|(?:total )?vacanc(?:y|ies)|(?:shift |exam |reporting )?timings?|category of candidates?|(?:sc|st|obc|ews|pwbd|ur|general|gen|other|female|male)(?:\s*\/\s*(?:sc|st|obc|ews|pwbd|ur|esm))*\s+candidates?)\s*$/i;
+const DATE_AS_LABEL = new RegExp(`^\\s*\\d{1,2}${ORD}\\s+(?:${MONTH_RE})\\.?,?\\s*(?:\\d{4})?\\s*$`, "i");
+const hasDate = (value) => findDateTokens(value).length > 0 || /\b(?:19|20)\d{2}\b/.test(value) || MONTH_WORD.test(value);
+export const isNotADateRow = (label, value) =>
+  NOT_EVENT_LABEL.test(label) ||
+  DATE_AS_LABEL.test(label) ||
+  (!hasDate(value) && (AMOUNT_TEXT.test(value) || FEE_WORD.test(value) || COUNT_TEXT.test(value)));
+
 const hasTimingInfo = (entry) => !!entry.from || MONTH_WORD.test(entry.text ?? "");
 
 // Pure: one exam page's HTML -> what we'd fill, plus the date rows we couldn't use.
@@ -248,6 +264,7 @@ export function parseExamPage(html, examName) {
       }
 
       if (!isDateTable && !DATE_LABEL.test(label)) continue;
+      if (isNotADateRow(label, value)) continue;
       const range = parseDateRange(value, { near });
       let entry;
       if (range) {
