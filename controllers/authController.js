@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { sendPasswordResetOtpEmail } from '../utils/emailService.js';
 import { toUploadUrl } from '../middleware/upload.js';
 import { escapeRegex } from '../utils/escapeRegex.js';
+import { normalizeMobile } from '../utils/mobile.js';
 
 // Mongo duplicate-key error (e.g. email or username already taken) —
 // surfaced as a 400 with the offending field name instead of a generic 500.
@@ -34,10 +35,19 @@ const issueRefreshToken = async (userId, device = "") => {
 // (see updateMe below) as a separate "complete your profile" step.
 export const registerUser= async(req,res)=>{
     try{
-        const {name,email,mobile,password,role}=req.body;
+        // role is deliberately not read from the body: sign-ups are always
+        // students. Admins promote users from the admin Users page.
+        const {name,email,password}=req.body;
 
         if (!email || !password) {
             return res.status(400).json({ message: "Email and password are required" });
+        }
+        if (typeof req.body.mobile !== "string" || !req.body.mobile.trim()) {
+            return res.status(400).json({ message: "Mobile number is required" });
+        }
+        const mobile = normalizeMobile(req.body.mobile);
+        if (!mobile) {
+            return res.status(400).json({ message: "Please enter a valid 10-digit mobile number" });
         }
         if (password.length < 6) {
             return res.status(400).json({ message: "Password must be at least 6 characters" });
@@ -48,7 +58,7 @@ export const registerUser= async(req,res)=>{
             return res.status(400).json({ message: "email already registered" });
         }
 
-        const newUser = new User({ name, email, mobile, password, role });
+        const newUser = new User({ name, email, mobile, password });
         await newUser.save();
         const token = generateToken(newUser._id, newUser.role);
         const refreshToken = await issueRefreshToken(newUser._id, req.headers["user-agent"]);
