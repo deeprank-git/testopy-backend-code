@@ -49,6 +49,8 @@ import examAlertRoutes from "./routes/examAlertRoutes.js";
 import examAlertAdminRoutes from "./routes/examAlertAdminRoutes.js";
 import searchRoutes from "./routes/searchRoutes.js";
 import analyticsAdminRoutes from "./routes/analyticsAdminRoutes.js";
+import contactRoutes from "./routes/contactRoutes.js";
+import contactAdminRoutes from "./routes/contactAdminRoutes.js";
 
 import { UPLOAD_DIR } from "./middleware/upload.js";
 
@@ -137,6 +139,10 @@ app.use("/api/admin/notifications", notificationAdminRoutes);
 // ✅ EXAM ALERTS
 app.use("/api/exam-alerts", examAlertRoutes);
 app.use("/api/admin/exam-alerts", examAlertAdminRoutes);
+
+// ✅ CONTACT US (public form + admin inbox)
+app.use("/api/contact", contactRoutes);
+app.use("/api/admin/contact-messages", contactAdminRoutes);
 
 // ✅ GLOBAL SEARCH
 app.use("/api/search", searchRoutes);

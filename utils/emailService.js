@@ -162,6 +162,43 @@ export const sendConfirmationEmail = async (email, confirmationUrl) => {
   }
 };
 
+const escapeHtml = (s = '') =>
+  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/**
+ * Tell the team a Contact Us message arrived. Reply-To is the sender, so
+ * replying from the inbox answers them directly.
+ * @param {string} to - The site's contact address
+ * @param {{name: string, email: string, phone?: string, message: string}} msg
+ */
+export const sendContactNotificationEmail = async (to, msg) => {
+  const phone = msg.phone || '—';
+  const text = `New Contact Us message\n\nName: ${msg.name}\nEmail: ${msg.email}\nPhone: ${phone}\n\n${msg.message}\n`;
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px;">
+      <h2>New Contact Us message</h2>
+      <p><strong>Name:</strong> ${escapeHtml(msg.name)}<br>
+         <strong>Email:</strong> ${escapeHtml(msg.email)}<br>
+         <strong>Phone:</strong> ${escapeHtml(phone)}</p>
+      <p style="white-space: pre-wrap; background: #f6f6f6; padding: 12px; border-radius: 6px;">${escapeHtml(msg.message)}</p>
+    </div>`;
+
+  try {
+    const info = await getTransporter().sendMail({
+      from: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'noreply@govtprep.com',
+      to,
+      replyTo: msg.email,
+      subject: `Contact Us: ${msg.name}`,
+      text,
+      html,
+    });
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    console.error('Error sending contact notification email:', error);
+    throw error;
+  }
+};
+
 /**
  * Verify email service is working (useful for health checks)
  * @returns {Promise<boolean>} - true if service is working
@@ -179,5 +216,6 @@ export const verifyEmailService = async () => {
 export default {
   sendPasswordResetOtpEmail,
   sendConfirmationEmail,
+  sendContactNotificationEmail,
   verifyEmailService,
 };
