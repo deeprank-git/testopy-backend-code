@@ -241,6 +241,18 @@ describe("mergeImportedDates", () => {
     expect(r.changed).toEqual([]);
   });
 
+  it("doesn't bring back a row an admin deleted", () => {
+    // The import wrote "Old Notice"; an admin removed it; the page still lists it.
+    const current = { "Exam Date": day("2026-09-01") };
+    const lastImported = { "Exam Date": day("2026-09-01"), "Old Notice": { text: "October 2027" } };
+    const fresh = { "Exam Date": day("2026-09-01"), "Old Notice": { text: "October 2027" }, New: { text: "TBA" } };
+    const r = mergeImportedDates(current, lastImported, fresh);
+    expect(r.dates).toEqual({ "Exam Date": day("2026-09-01"), New: { text: "TBA" } });
+    expect(r.changed).toEqual(["New"]);
+    // The record keeps the deleted row, so later runs skip it too.
+    expect(r.imported["Old Notice"]).toEqual({ text: "October 2027" });
+  });
+
   it("without a record of past imports, only upgrades text to exact dates", () => {
     const current = { "Tier 2 Exam Date": { text: "December 2026" }, "Exam Date": day("2026-09-01") };
     const fresh = { "Tier 2 Exam Date": day("2026-12-14"), "Exam Date": day("2026-09-05") };

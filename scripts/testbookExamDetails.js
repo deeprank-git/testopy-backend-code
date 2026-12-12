@@ -283,6 +283,7 @@ const sameEntry = (a, b) =>
 //                  (undefined for exams filled before this record existed)
 //   fresh        — parseExamPage(...).importantDates
 // Rules, per label on the page:
+//   - imported before but no longer stored -> left out (an admin deleted it)
 //   - not stored yet                       -> added
 //   - stored entry equals the last import  -> replaced with the page's entry
 //     (an admin hasn't touched it)
@@ -299,6 +300,8 @@ export function mergeImportedDates(current = {}, lastImported, fresh) {
   const changed = [];
   for (const [label, entry] of Object.entries(fresh)) {
     const cur = dates[label];
+    // The import wrote this label once and it's gone now: an admin deleted it.
+    if (!cur && imported[label]) continue;
     let take;
     if (!cur || sameEntry(cur, entry)) take = true;
     else if (cur.from && !entry.from) take = false;
