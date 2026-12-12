@@ -281,6 +281,31 @@ export const getMe = async (req, res) => {
 // Changing the password requires the correct currentPassword — this is the
 // logged-in "change password" flow, distinct from the OTP-based forgot-password
 // flow below (which proves identity via email access instead).
+// PATCH /api/users/me/notification-preferences — { examAlerts: boolean }
+export const updateNotificationPrefs = async (req, res) => {
+    try {
+        const { examAlerts } = req.body ?? {};
+        if (typeof examAlerts !== "boolean") {
+            return res.status(400).json({ success: false, message: "examAlerts must be true or false" });
+        }
+        const user = await User.findByIdAndUpdate(
+            req.user._id,
+            { $set: { "notificationPrefs.examAlerts": examAlerts } },
+            { new: true, runValidators: true }
+        ).select("notificationPrefs");
+        if (!user) {
+            return res.status(404).json({ success: false, message: "User not found" });
+        }
+        res.status(200).json({
+            success: true,
+            message: "Notification settings saved",
+            data: { examAlerts: user.notificationPrefs.examAlerts },
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: "Error saving notification settings", error: error.message });
+    }
+};
+
 export const updateMe = async (req, res) => {
     try {
         const { name, email, mobile, username, address, country, city, password, currentPassword } = req.body;

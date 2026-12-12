@@ -37,10 +37,18 @@ export const getMyNotifications = async (req, res) => {
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
 
     const broadcasts = receivesBroadcasts(req.user);
-    const unreadClause = broadcasts
-      ? { $or: [{ user: uid, isRead: false }, { user: null, readBy: { $ne: uid } }] }
-      : { user: uid, isRead: false };
-    const clauses = [broadcasts ? { $or: [{ user: uid }, { user: null }] } : { user: uid }];
+    // Students who turned exam alerts off (Profile → Notification Settings)
+    // don't see them in the list or the unread count.
+    const muted = req.user.notificationPrefs?.examAlerts === false ? [sourceFilter("manual")] : [];
+    const unreadClause = {
+      $and: [
+        broadcasts
+          ? { $or: [{ user: uid, isRead: false }, { user: null, readBy: { $ne: uid } }] }
+          : { user: uid, isRead: false },
+        ...muted,
+      ],
+    };
+    const clauses = [broadcasts ? { $or: [{ user: uid }, { user: null }] } : { user: uid }, ...muted];
     if (type) clauses.push({ type });
     if (source) clauses.push(sourceFilter(source));
     if (unread === "1" || unread === "true") clauses.push(unreadClause);
