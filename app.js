@@ -51,6 +51,7 @@ import searchRoutes from "./routes/searchRoutes.js";
 import analyticsAdminRoutes from "./routes/analyticsAdminRoutes.js";
 import contactRoutes from "./routes/contactRoutes.js";
 import contactAdminRoutes from "./routes/contactAdminRoutes.js";
+import statsRoutes from "./routes/statsRoutes.js";
 
 import { UPLOAD_DIR } from "./middleware/upload.js";
 
@@ -143,6 +144,9 @@ app.use("/api/admin/exam-alerts", examAlertAdminRoutes);
 // ✅ CONTACT US (public form + admin inbox)
 app.use("/api/contact", contactRoutes);
 app.use("/api/admin/contact-messages", contactAdminRoutes);
+
+// ✅ PUBLIC SITE STATS (real counts for About Us, Current Affairs, …)
+app.use("/api/stats", statsRoutes);
 
 // ✅ GLOBAL SEARCH
 app.use("/api/search", searchRoutes);
