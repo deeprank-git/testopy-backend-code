@@ -104,6 +104,28 @@ export const getExamAlerts = async (req, res) => {
   }
 };
 
+// ✅ GET /api/exam-alerts/:id — public; one active alert (its own page on the
+// site), with its category and, when published, the exam it belongs to.
+export const getExamAlertById = async (req, res) => {
+  try {
+    const notFound = () => res.status(404).json({ success: false, message: "Exam alert not found" });
+    if (!mongoose.isValidObjectId(req.params.id)) return notFound();
+
+    const alert = await ExamAlert.findOne({ _id: req.params.id, isActive: true })
+      .populate(CATEGORY_FIELDS)
+      .populate({ path: "testSeries", select: "name image isPublished isActive" })
+      .lean();
+    if (!alert) return notFound();
+
+    const series = alert.testSeries;
+    if (series && !(series.isPublished && series.isActive)) alert.testSeries = null;
+
+    res.status(200).json({ success: true, data: alert });
+  } catch (error) {
+    serverError(res, "Error fetching exam alert", error);
+  }
+};
+
 // ✅ GET /api/exam-alerts/summary — public. ?today=YYYY-MM-DD (viewer's day).
 // Page header counts, plus every category an active alert uses (archived ones
 // included) so the category filter can offer them.
