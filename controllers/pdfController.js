@@ -308,11 +308,13 @@ export const listPdfs = async (req, res) => {
 };
 
 // GET /api/pdfs/:slug — one published PDF (+ up to 4 related), counts a view.
+// ?countView=false skips the count: the frontend server reads the PDF for the
+// page title, and the visitor's own browser fetch then counts the view.
 export const getPdfBySlug = async (req, res) => {
   try {
     const pdf = await Pdf.findOneAndUpdate(
       { slug: req.params.slug, isActive: true },
-      { $inc: { views: 1 } },
+      req.query.countView === "false" ? {} : { $inc: { views: 1 } },
       { new: true }
     )
       .select(PUBLIC_SELECT)

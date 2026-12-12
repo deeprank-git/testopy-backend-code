@@ -57,7 +57,7 @@ export const getCurrentAffairs = async (req, res) => {
   }
 };
 
-// ✅ GET /api/current-affairs/:id — full article, increments view count
+// ✅ GET /api/current-affairs/:id — full article, increments view count (unless ?countView=false)
 export const getCurrentAffairsById = async (req, res) => {
   try {
     const item = await CurrentAffairs.findById(req.params.id);
@@ -70,8 +70,12 @@ export const getCurrentAffairsById = async (req, res) => {
       return res.status(404).json({ success: false, message: "Article not found" });
     }
 
-    item.views += 1;
-    await item.save();
+    // ?countView=false: the frontend server reads the article for the page
+    // title; the visitor's own browser fetch then counts the view.
+    if (req.query.countView !== "false") {
+      item.views += 1;
+      await item.save();
+    }
 
     res.status(200).json({ success: true, data: item });
   } catch (error) {

@@ -168,3 +168,20 @@ describe("GET /api/current-affairs/streak", () => {
     );
   });
 });
+
+describe("GET /api/current-affairs/:id view count", () => {
+  it("counts a view per fetch", async () => {
+    const article = await createArticle();
+    const res = await request(app).get(`/api/current-affairs/${article._id}`);
+    expect(res.status).toBe(200);
+    expect((await CurrentAffairs.findById(article._id)).views).toBe(1);
+  });
+
+  it("does not count a view with countView=false (server-rendered page titles)", async () => {
+    const article = await createArticle();
+    const res = await request(app).get(`/api/current-affairs/${article._id}?countView=false`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.title).toBe("Union Budget Highlights");
+    expect((await CurrentAffairs.findById(article._id)).views).toBe(0);
+  });
+});
