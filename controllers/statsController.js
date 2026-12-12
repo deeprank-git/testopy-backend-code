@@ -5,6 +5,7 @@
 // active only), so the site never shows a made-up number.
 
 import User from "../models/Users.js";
+import Category from "../models/Category.js";
 import TestSeries from "../models/TestSeries.js";
 import Test from "../models/Test.js";
 import TestAttempt from "../models/TestAttempt.js";
@@ -24,10 +25,13 @@ const startOfTodayIST = () => {
 export const getPublicStats = async (req, res) => {
   try {
     const live = { isPublished: true, isActive: true };
-    const [students, exams, tests, testsTaken, topics, days, caTotal, addedToday] = await Promise.all([
+    // An exam counts only if a visitor can open it: published, active and in
+    // an active category. A test counts only if its exam counts too.
+    const activeCategoryIds = await Category.find({ isActive: true }).distinct("_id");
+    const liveSeriesIds = await TestSeries.find({ ...live, category: { $in: activeCategoryIds } }).distinct("_id");
+    const [students, tests, testsTaken, topics, days, caTotal, addedToday] = await Promise.all([
       User.countDocuments({ role: "student", isActive: { $ne: false } }),
-      TestSeries.countDocuments(live),
-      Test.countDocuments(live),
+      Test.countDocuments({ ...live, testSeries: { $in: liveSeriesIds } }),
       TestAttempt.countDocuments({ status: { $in: ["completed", "auto-submitted"] } }),
       CurrentAffairs.distinct("category", live),
       CurrentAffairs.aggregate([
@@ -43,7 +47,7 @@ export const getPublicStats = async (req, res) => {
       success: true,
       data: {
         students,
-        exams,
+        exams: liveSeriesIds.length,
         tests,
         testsTaken,
         currentAffairs: {

@@ -3,6 +3,7 @@ import request from "supertest";
 import app from "../app.js";
 import { connectTestDb, disconnectTestDb, clearTestDb } from "./testDb.js";
 import User from "../models/Users.js";
+import Category from "../models/Category.js";
 import TestSeries from "../models/TestSeries.js";
 import Test from "../models/Test.js";
 import TestAttempt from "../models/TestAttempt.js";
@@ -34,17 +35,23 @@ describe("GET /api/stats", () => {
     await makeUser("student", { isActive: false });
     await makeUser("admin");
 
-    const categoryId = new mongoose.Types.ObjectId();
-    const base = { category: categoryId };
+    const cats = await Category.collection.insertMany([
+      { name: "SSC", slug: "ssc", isActive: true },
+      { name: "Old", slug: "old", isActive: false },
+    ]);
+    const base = { category: cats.insertedIds[0] };
     const series = await TestSeries.collection.insertMany([
       { ...base, title: "Live", slug: "live", isPublished: true, isActive: true },
       { ...base, title: "Draft", slug: "draft", isPublished: false, isActive: true },
       { ...base, title: "Deleted", slug: "deleted", isPublished: true, isActive: false },
+      { category: cats.insertedIds[1], title: "In hidden category", slug: "hidden-cat", isPublished: true, isActive: true },
     ]);
-    const liveSeries = series.insertedIds[0];
+    const [liveSeries, draftSeries, , hiddenCatSeries] = Object.values(series.insertedIds);
     await Test.collection.insertMany([
       { title: "T1", slug: "t1", testSeries: liveSeries, isPublished: true, isActive: true },
       { title: "T2", slug: "t2", testSeries: liveSeries, isPublished: false, isActive: true },
+      { title: "In draft exam", slug: "t3", testSeries: draftSeries, isPublished: true, isActive: true },
+      { title: "In hidden category", slug: "t4", testSeries: hiddenCatSeries, isPublished: true, isActive: true },
     ]);
 
     const user = new mongoose.Types.ObjectId();
