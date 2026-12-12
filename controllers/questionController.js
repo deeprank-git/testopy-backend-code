@@ -226,7 +226,11 @@ export const deleteQuestion = async (req, res) => {
   }
 };
 
-// GET by test (Student) — ordered, answers hidden
+// GET by test (Student) — only each question's id, order and section, which
+// the test page uses to group questions into sections. Never the text or
+// options: those come one at a time from an active attempt
+// (GET /api/test-attempts/:id/question/:index), so they can't be read before
+// starting, while paused, or for a test the student can't open.
 export const getQuestionsByTest = async (req, res) => {
   try {
     if (!req.query.test) {
@@ -240,8 +244,9 @@ export const getQuestionsByTest = async (req, res) => {
     if (req.query.section) filter.section = req.query.section;
 
     const questions = await Question.find(filter)
-      .select("-correctAnswer -explanation")
-      .sort({ order: 1, createdAt: 1 });
+      .select("_id order section")
+      .sort({ order: 1, createdAt: 1 })
+      .lean();
 
     res.status(200).json({
       success: true,

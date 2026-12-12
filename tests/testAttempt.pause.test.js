@@ -264,21 +264,43 @@ describe("pause interaction with answer-mutating endpoints", () => {
     expect(res.body.status).toBe("paused");
   });
 
-  it("still allows read-only question navigation while paused, with a frozen remainingSeconds", async () => {
+  it("refuses to load questions while paused, so pausing can't be used to read ahead", async () => {
     const { attempt, token } = await setupPausedAttemptWithQuestion();
 
-    const first = await request(app)
+    const res = await request(app)
       .get(`/api/test-attempts/${attempt._id}/question/0`)
       .set("Authorization", `Bearer ${token}`);
-    expect(first.status).toBe(200);
-    expect(first.body.data.status).toBe("paused");
+    // 409, not the 400 that means "already submitted", so the client can
+    // tell the two apart.
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+    expect(res.body.status).toBe("paused");
+    expect(res.body.data).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toContain("2 + 2");
+    // The frozen timer is still reported so the paused screen can show it.
+    expect(typeof res.body.remainingSeconds).toBe("number");
+  });
 
-    const second = await request(app)
+  it("loads questions again after resuming", async () => {
+    const { attempt, token } = await setupPausedAttemptWithQuestion();
+    await request(app).post(`/api/test-attempts/${attempt._id}/resume`).set("Authorization", `Bearer ${token}`);
+
+    const res = await request(app)
       .get(`/api/test-attempts/${attempt._id}/question/0`)
       .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.question.questionText).toBe("2 + 2 = ?");
+  });
 
-    // Frozen: repeated calls while paused return the same remainingSeconds.
-    expect(second.body.data.remainingSeconds).toBe(first.body.data.remainingSeconds);
+  it("GET /api/questions never returns question text or options", async () => {
+    const { test, token } = await setupPausedAttemptWithQuestion();
+
+    const res = await request(app).get(`/api/questions?test=${test._id}`).set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    // Only what the test page needs to group questions into sections.
+    expect(Object.keys(res.body.data[0]).sort()).toEqual(["_id", "order", "section"].sort());
+    expect(JSON.stringify(res.body)).not.toContain("2 + 2");
   });
 
   it("treats a paused attempt as not-yet-submitted on GET /result", async () => {

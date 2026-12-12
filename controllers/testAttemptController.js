@@ -119,12 +119,23 @@ const guardWritable = async (attempt) => {
   return null;
 };
 
-// Guard for read/navigation actions (loading a question): "paused" is fine —
-// the point of pausing is that the student can still see where they left
-// off with a frozen timer, they just can't write new answers (see
-// guardWritable above). Only a genuinely-ended attempt is rejected.
+// Guard for loading a question. A paused attempt can't load questions
+// either: the timer is frozen while paused, so reading questions then would
+// give unlimited time to look up answers. 409 (not 400, which means "already
+// submitted") lets the client show its paused screen; the frozen
+// remainingSeconds is included for it.
 const guardActive = async (attempt) => {
-  if (attempt.status === "paused") return null;
+  if (attempt.status === "paused") {
+    return {
+      status: 409,
+      body: {
+        success: false,
+        message: "This attempt is paused. Resume it to see the questions.",
+        status: "paused",
+        remainingSeconds: computeRemainingSeconds(attempt),
+      },
+    };
+  }
 
   const wasExpired = await autoSubmitIfExpired(attempt);
   if (wasExpired || attempt.status !== "in-progress") {
@@ -284,12 +295,9 @@ export const getQuestionByIndex = async (req, res) => {
       (a) => String(a.question) === String(question._id)
     );
 
-    // Don't persist navigation state while paused — nothing about the
-    // attempt should be written to until it's explicitly resumed.
-    if (attempt.status === "in-progress") {
-      attempt.currentQuestionIndex = index;
-      await attempt.save();
-    }
+    // guardActive above only lets in-progress attempts through.
+    attempt.currentQuestionIndex = index;
+    await attempt.save();
 
     res.status(200).json({
       success: true,
