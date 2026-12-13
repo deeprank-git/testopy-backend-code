@@ -14,13 +14,35 @@ let transporter;
 // dotenv.config() does); reading them on first send avoids that entirely.
 const getTransporter = () => {
   if (!transporter) {
-    transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: process.env.GMAIL_USER,
-        pass: process.env.GMAIL_PASSWORD,
-      },
-    });
+    const env = process.env;
+    if (env.EMAIL_SERVICE === 'custom' || env.SMTP_HOST) {
+      // GoDaddy mailbox (EMAIL_SERVICE="custom"): smtpout.secureserver.net,
+      // port 465 (SSL), signing in with the full address and its password.
+      // SMTP_HOST / SMTP_PORT override it for another SMTP server.
+      const port = Number(env.SMTP_PORT) || 465;
+      transporter = nodemailer.createTransport({
+        host: env.SMTP_HOST || 'smtpout.secureserver.net',
+        port,
+        secure: port === 465,
+        auth: {
+          // GO_DADDY_EMAIl_USER is the spelling (typo) in the live .env.
+          user:
+            env.SMTP_USER ||
+            env.GO_DADDY_EMAIL_USER ||
+            env.GO_DADDY_EMAIl_USER ||
+            env.GO_DADDY_EMAIL_FROM,
+          pass: env.SMTP_PASSWORD || env.GO_DADDY_EMAIL_PASSWORD,
+        },
+      });
+    } else {
+      transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: {
+          user: process.env.GMAIL_USER,
+          pass: process.env.GMAIL_PASSWORD,
+        },
+      });
+    }
   }
   return transporter;
 };
