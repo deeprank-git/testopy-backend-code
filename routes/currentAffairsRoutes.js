@@ -6,6 +6,7 @@ import {
   getCurrentAffairs,
   getCurrentAffairsById,
   recordCurrentAffairsView,
+  countCurrentAffairsView,
   getCurrentAffairsStreak,
 } from "../controllers/currentAffairsController.js";
 
@@ -21,6 +22,7 @@ router.get("/streak", authMiddleware, getCurrentAffairsStreak);
 
 router.get("/", getCurrentAffairs);
 router.post("/:id/record-view", authMiddleware, recordCurrentAffairsView);
+router.post("/:id/view", countCurrentAffairsView);
 router.get("/:id", getCurrentAffairsById);
 
 export default router;

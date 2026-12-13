@@ -39,19 +39,25 @@ const badRequest = (res, message) => res.status(400).json({ success: false, mess
 // ✅ GET /api/exam-alerts — public; active only, latest date first.
 // Optional: ?type= ?category= ?month=YYYY-MM ?monthOfYear=MM (any year)
 //   ?status=upcoming|past (against ?today=YYYY-MM-DD, the viewer's day)
+//   ?testSeries= (one exam's alerts)
 //   ?page=1.. ?limit=1..50 (default 10) — without page, every match is returned.
 export const getExamAlerts = async (req, res) => {
   try {
-    const { type, category, month, monthOfYear, status } = req.query;
+    const { type, category, month, monthOfYear, status, testSeries } = req.query;
+    const empty = () =>
+      res.status(200).json({ success: true, count: 0, total: 0, page: 1, totalPages: 1, data: [] });
     const clauses = [{ isActive: true }];
 
     if (type) clauses.push({ type: String(type) });
 
     if (category) {
-      if (!mongoose.isValidObjectId(category)) {
-        return res.status(200).json({ success: true, count: 0, total: 0, page: 1, totalPages: 1, data: [] });
-      }
+      if (!mongoose.isValidObjectId(category)) return empty();
       clauses.push({ category });
+    }
+
+    if (testSeries) {
+      if (!mongoose.isValidObjectId(testSeries)) return empty();
+      clauses.push({ testSeries });
     }
 
     if (month) {
@@ -101,6 +107,28 @@ export const getExamAlerts = async (req, res) => {
     });
   } catch (error) {
     serverError(res, "Error fetching exam alerts", error);
+  }
+};
+
+// ✅ GET /api/exam-alerts/:id — public; one active alert (its own page on the
+// site), with its category and, when published, the exam it belongs to.
+export const getExamAlertById = async (req, res) => {
+  try {
+    const notFound = () => res.status(404).json({ success: false, message: "Exam alert not found" });
+    if (!mongoose.isValidObjectId(req.params.id)) return notFound();
+
+    const alert = await ExamAlert.findOne({ _id: req.params.id, isActive: true })
+      .populate(CATEGORY_FIELDS)
+      .populate({ path: "testSeries", select: "name image isPublished isActive" })
+      .lean();
+    if (!alert) return notFound();
+
+    const series = alert.testSeries;
+    if (series && !(series.isPublished && series.isActive)) alert.testSeries = null;
+
+    res.status(200).json({ success: true, data: alert });
+  } catch (error) {
+    serverError(res, "Error fetching exam alert", error);
   }
 };
 

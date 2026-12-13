@@ -307,12 +307,30 @@ export const listPdfs = async (req, res) => {
   }
 };
 
+// POST /api/pdfs/:slug/view — counts one view. The public site fetches PDFs
+// with ?countView=false and calls this once the page is open in the browser,
+// so each visit counts once however the page was loaded.
+export const countPdfView = async (req, res) => {
+  try {
+    const { matchedCount } = await Pdf.updateOne(
+      { slug: req.params.slug, isActive: true },
+      { $inc: { views: 1 } }
+    );
+    if (!matchedCount) return res.status(404).json({ success: false, message: "PDF not found" });
+    res.status(204).end();
+  } catch (error) {
+    serverError(res, "Error counting view", error);
+  }
+};
+
 // GET /api/pdfs/:slug — one published PDF (+ up to 4 related), counts a view.
+// ?countView=false skips the count; the public site counts the view separately
+// (POST /:slug/view above).
 export const getPdfBySlug = async (req, res) => {
   try {
     const pdf = await Pdf.findOneAndUpdate(
       { slug: req.params.slug, isActive: true },
-      { $inc: { views: 1 } },
+      req.query.countView === "false" ? {} : { $inc: { views: 1 } },
       { new: true }
     )
       .select(PUBLIC_SELECT)

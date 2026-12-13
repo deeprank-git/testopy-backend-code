@@ -229,6 +229,23 @@ describe("public PDFs", () => {
     expect((await Pdf.findById(a._id)).views).toBe(1);
   });
 
+  it("does not count a view with countView=false (server-rendered page titles)", async () => {
+    const a = await seedPdf(ssc, { slug: "a" });
+    const res = await request(app).get("/api/pdfs/a?countView=false");
+    expect(res.status).toBe(200);
+    expect(res.body.data.views).toBe(0);
+    expect((await Pdf.findById(a._id)).views).toBe(0);
+  });
+
+  it("POST /:slug/view counts one view; 404 for drafts", async () => {
+    const a = await seedPdf(ssc, { slug: "a" });
+    await seedPdf(ssc, { slug: "d", isActive: false });
+    expect((await request(app).post("/api/pdfs/a/view")).status).toBe(204);
+    expect((await Pdf.findById(a._id)).views).toBe(1);
+    expect((await request(app).post("/api/pdfs/d/view")).status).toBe(404);
+    expect((await request(app).post("/api/pdfs/nope/view")).status).toBe(404);
+  });
+
   it("finds a Bengali slug from an encoded URL", async () => {
     await seedPdf(ssc, { slug: "সাধারণ-বিজ্ঞান" });
     const res = await request(app).get(`/api/pdfs/${encodeURIComponent("সাধারণ-বিজ্ঞান")}`);

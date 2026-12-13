@@ -1,6 +1,7 @@
 // controllers/currentAffairsController.js
 
 import fs from "fs";
+import mongoose from "mongoose";
 import path from "path";
 import CurrentAffairs from "../models/CurrentAffairs.js";
 import StreakActivity from "../models/StreakActivity.js";
@@ -43,6 +44,10 @@ export const getCurrentAffairs = async (req, res) => {
       query = CurrentAffairs.find({ ...filter, $text: { $search: req.query.q } });
     }
 
+    // ?fields=summary: list cards only, without each article's full content
+    // (the public site renders these lists on the server, inside the page).
+    if (req.query.fields === "summary") query = query.select("-content");
+
     const items = await query
       .sort({ date: -1 })
       .limit(Number(req.query.limit) || 50);
@@ -57,7 +62,26 @@ export const getCurrentAffairs = async (req, res) => {
   }
 };
 
-// ✅ GET /api/current-affairs/:id — full article, increments view count
+// ✅ POST /api/current-affairs/:id/view — public; counts one view of a
+// published article. The public site fetches articles with ?countView=false
+// and calls this once the page is open in the browser, so each visit counts
+// once however the page was loaded.
+export const countCurrentAffairsView = async (req, res) => {
+  try {
+    const notFound = () => res.status(404).json({ success: false, message: "Article not found" });
+    if (!mongoose.isValidObjectId(req.params.id)) return notFound();
+    const { matchedCount } = await CurrentAffairs.updateOne(
+      { _id: req.params.id, isActive: true, isPublished: true },
+      { $inc: { views: 1 } }
+    );
+    if (!matchedCount) return notFound();
+    res.status(204).end();
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Error counting view", error: error.message });
+  }
+};
+
+// ✅ GET /api/current-affairs/:id — full article, increments view count (unless ?countView=false)
 export const getCurrentAffairsById = async (req, res) => {
   try {
     const item = await CurrentAffairs.findById(req.params.id);
@@ -70,8 +94,12 @@ export const getCurrentAffairsById = async (req, res) => {
       return res.status(404).json({ success: false, message: "Article not found" });
     }
 
-    item.views += 1;
-    await item.save();
+    // ?countView=false: read without counting; the public site counts the
+    // view separately (POST /:id/view above).
+    if (req.query.countView !== "false") {
+      item.views += 1;
+      await item.save();
+    }
 
     res.status(200).json({ success: true, data: item });
   } catch (error) {

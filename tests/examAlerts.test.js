@@ -6,6 +6,7 @@ import { connectTestDb, disconnectTestDb, clearTestDb } from "./testDb.js";
 import User from "../models/Users.js";
 import Category from "../models/Category.js";
 import ExamAlert from "../models/ExamAlert.js";
+import TestSeries from "../models/TestSeries.js";
 import Notification from "../models/Notification.js";
 import generateToken from "../utils/generateToken.js";
 
@@ -102,6 +103,84 @@ describe("GET /api/exam-alerts month-of-year, status and paging", () => {
       expect((await request(app).get(`/api/exam-alerts?${qs}`)).status).toBe(400);
     },
   );
+});
+
+describe("GET /api/exam-alerts/:id (public)", () => {
+  const seedSeries = (category, overrides = {}) =>
+    TestSeries.create({
+      name: "SSC CGL",
+      description: "x",
+      category: category._id,
+      isPublished: true,
+      isActive: true,
+      ...overrides,
+    });
+
+  it("returns one active alert with its category and exam", async () => {
+    const ssc = await Category.create({ name: "SSC" });
+    const series = await seedSeries(ssc);
+    const alert = await ExamAlert.create({
+      title: "SSC CGL Admit Card",
+      type: "admit_card",
+      date: day("2026-12-20"),
+      category: ssc._id,
+      testSeries: series._id,
+    });
+
+    const res = await request(app).get(`/api/exam-alerts/${alert._id}`); // no token
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.title).toBe("SSC CGL Admit Card");
+    expect(res.body.data.category).toMatchObject({ name: "SSC" });
+    expect(res.body.data.testSeries).toMatchObject({ _id: series._id.toString(), name: "SSC CGL" });
+  });
+
+  it("leaves out an exam that is not published", async () => {
+    const ssc = await Category.create({ name: "SSC" });
+    const series = await seedSeries(ssc, { isPublished: false });
+    const alert = await ExamAlert.create({
+      title: "A",
+      type: "result",
+      date: day("2026-12-20"),
+      testSeries: series._id,
+    });
+
+    const res = await request(app).get(`/api/exam-alerts/${alert._id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.testSeries).toBeNull();
+  });
+
+  it("404s archived alerts, unknown ids and malformed ids", async () => {
+    const archived = await ExamAlert.create({
+      title: "Gone",
+      type: "other",
+      date: day("2026-12-20"),
+      isActive: false,
+    });
+    expect((await request(app).get(`/api/exam-alerts/${archived._id}`)).status).toBe(404);
+    expect((await request(app).get(`/api/exam-alerts/${new mongoose.Types.ObjectId()}`)).status).toBe(404);
+    expect((await request(app).get("/api/exam-alerts/not-an-id")).status).toBe(404);
+  });
+
+  it("lists one exam's alerts with ?testSeries=", async () => {
+    const ssc = await Category.create({ name: "SSC" });
+    const cgl = await seedSeries(ssc);
+    const chsl = await seedSeries(ssc, { name: "SSC CHSL" });
+    await ExamAlert.create([
+      { title: "CGL Admit Card", dateLabel: "Admit Card", type: "admit_card", date: day("2026-12-20"), testSeries: cgl._id },
+      { title: "CGL Result", dateLabel: "Result", type: "result", date: day("2027-02-01"), testSeries: cgl._id },
+      { title: "CHSL Result", dateLabel: "Result", type: "result", date: day("2027-02-01"), testSeries: chsl._id },
+    ]);
+    const titles = async (qs) =>
+      (await request(app).get(`/api/exam-alerts?${qs}`)).body.data.map((a) => a.title);
+
+    expect(await titles(`testSeries=${cgl._id}`)).toEqual(["CGL Result", "CGL Admit Card"]);
+    expect(await titles("testSeries=not-an-id")).toEqual([]);
+  });
+
+  it("still serves /summary", async () => {
+    expect((await request(app).get("/api/exam-alerts/summary")).status).toBe(200);
+  });
 });
 
 describe("GET /api/exam-alerts/summary", () => {
