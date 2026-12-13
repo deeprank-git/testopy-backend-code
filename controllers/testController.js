@@ -2,6 +2,7 @@
 
 import Test from "../models/Test.js";
 import TestSeries from "../models/TestSeries.js";
+import { liveSeriesIds, isSeriesLive } from "../utils/liveContent.js";
 
 // Test.duration has no other source of truth (unlike totalQuestions/totalMarks,
 // which stay in sync with actual Question docs via recalcTestTotals in
@@ -31,6 +32,16 @@ export const getTests = async (req, res) => {
     } else if (req.query.category) {
       const seriesIds = await TestSeries.find({ category: req.query.category }).distinct("_id");
       filter.testSeries = { $in: seriesIds };
+    }
+
+    // Students only see tests whose exam and category are live too.
+    if (req.user?.role !== "admin") {
+      const live = await liveSeriesIds();
+      const wanted = filter.testSeries;
+      const liveSet = new Set(live.map(String));
+      filter.testSeries = wanted === undefined
+        ? { $in: live }
+        : { $in: (wanted.$in ?? [wanted]).filter((id) => liveSet.has(String(id))) };
     }
 
     if (req.query.paperType) {
@@ -82,7 +93,7 @@ export const getTestById = async (req, res) => {
       });
     }
 
-    if (req.user?.role !== "admin" && !test.isPublished) {
+    if (req.user?.role !== "admin" && (!test.isPublished || !(await isSeriesLive(test.testSeries?._id)))) {
       return res.status(404).json({
         success: false,
         message: "Test not found",

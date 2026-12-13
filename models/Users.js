@@ -71,6 +71,12 @@ const UserSchema = new mongoose.Schema(
       default: true,
     },
 
+    // What the student chose in Profile → Notification Settings.
+    notificationPrefs: {
+      // In-app exam alert notifications (source "exam_alert").
+      examAlerts: { type: Boolean, default: true },
+    },
+
     lastLogin: {
       type: Date,
     },

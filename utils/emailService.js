@@ -64,10 +64,10 @@ export const sendPasswordResetOtpEmail = async (email, otp) => {
               <p>If you did not request a password reset, please ignore this email or contact our support team immediately. Never share this code with anyone.</p>
             </div>
 
-            <p>Best regards,<br>The GovtPrep Team</p>
+            <p>Best regards,<br>The Testopy Team</p>
           </div>
           <div class="footer">
-            <p>© 2026 GovtPrep. All rights reserved.</p>
+            <p>© 2026 Testopy. All rights reserved.</p>
             <p>This is an automated email. Please do not reply.</p>
           </div>
         </div>
@@ -90,16 +90,16 @@ export const sendPasswordResetOtpEmail = async (email, otp) => {
     If you did not request a password reset, please ignore this email or contact our support team immediately. Never share this code with anyone.
 
     Best regards,
-    The GovtPrep Team
+    The Testopy Team
 
-    © 2026 GovtPrep. All rights reserved.
+    © 2026 Testopy. All rights reserved.
   `;
 
   try {
     const mailOptions = {
-      from: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'noreply@govtprep.com',
+      from: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'noreply@testopy.com',
       to: email,
-      subject: 'Your Password Reset Code - GovtPrep',
+      subject: 'Your Password Reset Code - Testopy',
       text: textContent,
       html: htmlContent,
     };
@@ -134,12 +134,12 @@ export const sendConfirmationEmail = async (email, confirmationUrl) => {
       <body>
         <div class="container">
           <div class="header">
-            <h1>Welcome to GovtPrep!</h1>
+            <h1>Welcome to Testopy!</h1>
           </div>
           <div class="content">
             <p>Thank you for signing up. Please confirm your email address by clicking the button below:</p>
             <a href="${confirmationUrl}" class="button">Confirm Email</a>
-            <p>Best regards,<br>The GovtPrep Team</p>
+            <p>Best regards,<br>The Testopy Team</p>
           </div>
         </div>
       </body>
@@ -148,9 +148,9 @@ export const sendConfirmationEmail = async (email, confirmationUrl) => {
 
   try {
     const mailOptions = {
-      from: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'noreply@govtprep.com',
+      from: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'noreply@testopy.com',
       to: email,
-      subject: 'Confirm Your Email - GovtPrep',
+      subject: 'Confirm Your Email - Testopy',
       html: htmlContent,
     };
 
@@ -158,6 +158,43 @@ export const sendConfirmationEmail = async (email, confirmationUrl) => {
     return { success: true, messageId: info.messageId };
   } catch (error) {
     console.error('Error sending confirmation email:', error);
+    throw error;
+  }
+};
+
+const escapeHtml = (s = '') =>
+  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/**
+ * Tell the team a Contact Us message arrived. Reply-To is the sender, so
+ * replying from the inbox answers them directly.
+ * @param {string} to - The site's contact address
+ * @param {{name: string, email: string, phone?: string, message: string}} msg
+ */
+export const sendContactNotificationEmail = async (to, msg) => {
+  const phone = msg.phone || '—';
+  const text = `New Contact Us message\n\nName: ${msg.name}\nEmail: ${msg.email}\nPhone: ${phone}\n\n${msg.message}\n`;
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px;">
+      <h2>New Contact Us message</h2>
+      <p><strong>Name:</strong> ${escapeHtml(msg.name)}<br>
+         <strong>Email:</strong> ${escapeHtml(msg.email)}<br>
+         <strong>Phone:</strong> ${escapeHtml(phone)}</p>
+      <p style="white-space: pre-wrap; background: #f6f6f6; padding: 12px; border-radius: 6px;">${escapeHtml(msg.message)}</p>
+    </div>`;
+
+  try {
+    const info = await getTransporter().sendMail({
+      from: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'noreply@testopy.com',
+      to,
+      replyTo: msg.email,
+      subject: `Contact Us: ${msg.name}`,
+      text,
+      html,
+    });
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    console.error('Error sending contact notification email:', error);
     throw error;
   }
 };
@@ -179,5 +216,6 @@ export const verifyEmailService = async () => {
 export default {
   sendPasswordResetOtpEmail,
   sendConfirmationEmail,
+  sendContactNotificationEmail,
   verifyEmailService,
 };

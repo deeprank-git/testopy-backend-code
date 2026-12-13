@@ -67,6 +67,12 @@ const testSeriesSchema = new mongoose.Schema(
       default: false,
     },
 
+    // Admin-picked: shown in the home page's "Popular Exams" row.
+    isPopular: {
+      type: Boolean,
+      default: false,
+    },
+
     price: {
       type: Number,
       default: 0,

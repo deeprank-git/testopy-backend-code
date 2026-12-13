@@ -93,10 +93,23 @@ function findDateTokens(text) {
   return tokens.sort((a, b) => a.start - b.start);
 }
 
+// Year for a day written without one ("21st September"): of the years around
+// `near` (YYYY-MM-DD, the middle of the page's other dates), the one that puts
+// the day closest to it. So "5th January" near November 2026 is January 2027.
+function closestYear(m, d, near) {
+  const y = Number(near.slice(0, 4));
+  const at = Date.parse(`${near}T00:00:00Z`);
+  return [y - 1, y, y + 1].reduce((best, c) =>
+    Math.abs(Date.UTC(c, m - 1, d) - at) < Math.abs(Date.UTC(best, m - 1, d) - at) ? c : best
+  );
+}
+
 // Free text -> { from, to } ("YYYY-MM-DD") or null when it isn't an exact day.
 // Mentions joined by "to"/"-" form a range; mentions placed side by side are
 // revisions (Testbook keeps the struck-out old date), so the LAST one wins.
-export function parseDateRange(raw) {
+// With `near`, a day written without a year gets the closest year to it;
+// without it such a day isn't an exact date.
+export function parseDateRange(raw, { near } = {}) {
   const text = raw.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
   if (!text) return null;
   const tokens = findDateTokens(text);
@@ -116,8 +129,11 @@ export function parseDateRange(raw) {
   const { from, to } = ranges.at(-1);
 
   // "23rd June to 25th June 2026": the year written once applies to both ends.
-  const year = to.y ?? from.y;
-  if (!year) return null;
+  let year = to.y ?? from.y;
+  if (!year) {
+    if (!near) return null;
+    year = closestYear(from.m, from.d, near);
+  }
   const fromIso = toIso(from.y ?? year, from.m, from.d);
   const toIsoStr = toIso(to.y ?? year, to.m, to.d);
   if (!fromIso || !toIsoStr || fromIso > toIsoStr) return null;
@@ -193,6 +209,22 @@ function dateTextFor(value) {
   return text && (MONTH_WORD.test(text) || STATUS_TEXT.test(text)) ? text : "";
 }
 
+// Rows in date tables that aren't event dates: fee amounts, counts,
+// timings, and rows whose label is a broken-off date ("28th July,"). A row
+// whose value has a date is kept unless its whole label is a known non-event,
+// so "Application Fee Payment: 28th July 2026" stays.
+const AMOUNT_TEXT = /(?:\brs\.?|₹|\binr\b)\s*\d/i;
+const FEE_WORD = /\bfees?\b/i;
+const COUNT_TEXT = /^\s*[\d,]+\s*(?:\([^)]*\))?\s*$/;
+const NOT_EVENT_LABEL =
+  /^\s*(?:number of (?:applicants|candidates|posts|vacancies)|(?:total )?vacanc(?:y|ies)|(?:shift |exam |reporting )?timings?|category of candidates?|(?:sc|st|obc|ews|pwbd|ur|general|gen|other|female|male)(?:\s*\/\s*(?:sc|st|obc|ews|pwbd|ur|esm))*\s+candidates?)\s*$/i;
+const DATE_AS_LABEL = new RegExp(`^\\s*\\d{1,2}${ORD}\\s+(?:${MONTH_RE})\\.?,?\\s*(?:\\d{4})?\\s*$`, "i");
+const hasDate = (value) => findDateTokens(value).length > 0 || /\b(?:19|20)\d{2}\b/.test(value) || MONTH_WORD.test(value);
+export const isNotADateRow = (label, value) =>
+  NOT_EVENT_LABEL.test(label) ||
+  DATE_AS_LABEL.test(label) ||
+  (!hasDate(value) && (AMOUNT_TEXT.test(value) || FEE_WORD.test(value) || COUNT_TEXT.test(value)));
+
 const hasTimingInfo = (entry) => !!entry.from || MONTH_WORD.test(entry.text ?? "");
 
 // Pure: one exam page's HTML -> what we'd fill, plus the date rows we couldn't use.
@@ -210,6 +242,16 @@ export function parseExamPage(html, examName) {
     .map((t) => ({ ...t, isDateTable: DATE_TABLE_HEADING.test(t.heading), isOverview: /overview/i.test(t.heading) }))
     .sort((a, b) => b.isDateTable - a.isDateTable);
 
+  // The middle of every exact date the page writes with a year: the
+  // reference for days it writes without one ("21st September").
+  const datedDays = tables
+    .flatMap((t) => rowsOf(t.html))
+    .filter((r) => r.cells.length === 2)
+    .map((r) => parseDateRange(r.cells[1])?.from)
+    .filter(Boolean)
+    .sort();
+  const near = datedDays[Math.floor(datedDays.length / 2)];
+
   for (const { html: tableHtml, isDateTable, isOverview } of tables) {
     for (const row of rowsOf(tableHtml)) {
       if (row.cells.length !== 2) continue;
@@ -222,7 +264,8 @@ export function parseExamPage(html, examName) {
       }
 
       if (!isDateTable && !DATE_LABEL.test(label)) continue;
-      const range = parseDateRange(value);
+      if (isNotADateRow(label, value)) continue;
+      const range = parseDateRange(value, { near });
       let entry;
       if (range) {
         const note = noteFor(value);
@@ -257,6 +300,7 @@ const sameEntry = (a, b) =>
 //                  (undefined for exams filled before this record existed)
 //   fresh        — parseExamPage(...).importantDates
 // Rules, per label on the page:
+//   - imported before but no longer stored -> left out (an admin deleted it)
 //   - not stored yet                       -> added
 //   - stored entry equals the last import  -> replaced with the page's entry
 //     (an admin hasn't touched it)
@@ -273,6 +317,8 @@ export function mergeImportedDates(current = {}, lastImported, fresh) {
   const changed = [];
   for (const [label, entry] of Object.entries(fresh)) {
     const cur = dates[label];
+    // The import wrote this label once and it's gone now: an admin deleted it.
+    if (!cur && imported[label]) continue;
     let take;
     if (!cur || sameEntry(cur, entry)) take = true;
     else if (cur.from && !entry.from) take = false;

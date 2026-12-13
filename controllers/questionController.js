@@ -79,10 +79,19 @@ export const createQuestion = async (req, res) => {
         message: "test not found",
       });
     }
-    if (!testDoc.sections.id(section)) {
+    const sectionDoc = testDoc.sections.id(section);
+    if (!sectionDoc) {
       return res.status(400).json({
         success: false,
         message: "section does not belong to this test",
+      });
+    }
+
+    const existing = await Question.countDocuments({ test, section, isActive: true });
+    if (existing >= sectionDoc.no_of_questions) {
+      return res.status(400).json({
+        success: false,
+        message: `Section "${sectionDoc.name}" already has its ${sectionDoc.no_of_questions} questions`,
       });
     }
 
@@ -114,19 +123,63 @@ export const createQuestion = async (req, res) => {
 // UPDATE (Admin)
 export const updateQuestion = async (req, res) => {
   try {
-    const updated = await Question.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
-
-    if (!updated) {
+    const current = await Question.findById(req.params.id);
+    if (!current) {
       return res.status(404).json({
         success: false,
         message: "Question not found",
       });
     }
 
+    // Re-validate the target test/section when the edit moves the question or
+    // reactivates it, the same way createQuestion does.
+    const targetTest = String(req.body.test ?? current.test);
+    const targetSection = String(req.body.section ?? current.section);
+    const willBeActive = req.body.isActive ?? current.isActive;
+    const moved = targetTest !== String(current.test) || targetSection !== String(current.section);
+    const reactivated = willBeActive && !current.isActive;
+
+    if (moved || reactivated) {
+      const testDoc = await Test.findById(targetTest);
+      if (!testDoc) {
+        return res.status(400).json({
+          success: false,
+          message: "test not found",
+        });
+      }
+      const sectionDoc = testDoc.sections.id(targetSection);
+      if (!sectionDoc) {
+        return res.status(400).json({
+          success: false,
+          message: "section does not belong to this test",
+        });
+      }
+
+      if (willBeActive) {
+        const existing = await Question.countDocuments({
+          test: targetTest,
+          section: targetSection,
+          isActive: true,
+          _id: { $ne: current._id },
+        });
+        if (existing >= sectionDoc.no_of_questions) {
+          return res.status(400).json({
+            success: false,
+            message: `Section "${sectionDoc.name}" already has its ${sectionDoc.no_of_questions} questions`,
+          });
+        }
+      }
+    }
+
+    const updated = await Question.findByIdAndUpdate(req.params.id, req.body, {
+      new: true,
+      runValidators: true,
+    });
+
     await recalcTestTotals(updated.test);
+    if (String(updated.test) !== String(current.test)) {
+      await recalcTestTotals(current.test);
+    }
 
     res.status(200).json({
       success: true,
@@ -173,7 +226,11 @@ export const deleteQuestion = async (req, res) => {
   }
 };
 
-// GET by test (Student) — ordered, answers hidden
+// GET by test (Student) — only each question's id, order and section, which
+// the test page uses to group questions into sections. Never the text or
+// options: those come one at a time from an active attempt
+// (GET /api/test-attempts/:id/question/:index), so they can't be read before
+// starting, while paused, or for a test the student can't open.
 export const getQuestionsByTest = async (req, res) => {
   try {
     if (!req.query.test) {
@@ -187,8 +244,9 @@ export const getQuestionsByTest = async (req, res) => {
     if (req.query.section) filter.section = req.query.section;
 
     const questions = await Question.find(filter)
-      .select("-correctAnswer -explanation")
-      .sort({ order: 1, createdAt: 1 });
+      .select("_id order section")
+      .sort({ order: 1, createdAt: 1 })
+      .lean();
 
     res.status(200).json({
       success: true,
@@ -341,10 +399,29 @@ export const bulkCreateQuestions = async (req, res) => {
       });
     }
 
-    // 2. Insert all questions
+    // 2. Enforce each section's configured no_of_questions, counting questions
+    //    already in the section. Reject the whole upload so nothing is half-added.
+    const newCountByTestSection = {}; // `${testId}:${sectionId}` -> rows in this upload
+    for (const q of questions) {
+      const key = `${q.test}:${q.section}`;
+      newCountByTestSection[key] = (newCountByTestSection[key] || 0) + 1;
+    }
+    for (const [key, newCount] of Object.entries(newCountByTestSection)) {
+      const [testId, sectionId] = key.split(":");
+      const sectionDoc = testCache[testId].sections.id(sectionId);
+      const existing = await Question.countDocuments({ test: testId, section: sectionId, isActive: true });
+      if (existing + newCount > sectionDoc.no_of_questions) {
+        return res.status(400).json({
+          success: false,
+          message: `Section "${sectionDoc.name}" allows ${sectionDoc.no_of_questions} questions; it already has ${existing} and the CSV adds ${newCount}`,
+        });
+      }
+    }
+
+    // 3. Insert all questions
     const insertedQuestions = await Question.insertMany(questions);
 
-    // 3. Recalculate totals for every affected test
+    // 4. Recalculate totals for every affected test
     const affectedTestIds = [...new Set(insertedQuestions.map((q) => String(q.test)))];
     await Promise.all(affectedTestIds.map((testId) => recalcTestTotals(testId)));
 

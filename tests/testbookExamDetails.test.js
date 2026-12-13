@@ -35,6 +35,27 @@ describe("parseDateRange", () => {
   );
 });
 
+describe("parseDateRange with a nearby date for year-less days", () => {
+  it.each([
+    ["21st September", "2026-07-01", "2026-09-21", "2026-09-21"],
+    ["27th September onwards", "2026-07-01", "2026-09-27", "2026-09-27"],
+    ["10 to 14 August", "2026-06-01", "2026-08-10", "2026-08-14"],
+    // The closest year wins, so a cycle spanning New Year stays in order.
+    ["5th January", "2026-11-20", "2027-01-05", "2027-01-05"],
+    ["20th December", "2027-01-10", "2026-12-20", "2026-12-20"],
+  ])("%s near %s", (text, near, from, to) => {
+    expect(parseDateRange(text, { near })).toEqual({ from, to });
+  });
+
+  it("still prefers a year that is written", () => {
+    expect(parseDateRange("21st September 2025", { near: "2026-07-01" })).toEqual({ from: "2025-09-21", to: "2025-09-21" });
+  });
+
+  it("returns null without a nearby date", () => {
+    expect(parseDateRange("21st September")).toBeNull();
+  });
+});
+
 const page = `
 <h2>SSC CGL 2026: Overview</h2>
 <table>
@@ -74,7 +95,8 @@ describe("parseExamPage", () => {
         "Notification Release Date": { from: "2026-05-21", to: "2026-05-21" },
         "Last Date to Apply": { from: "2026-06-22", to: "2026-06-22" },
         // Multi-cycle rows (3+ cells) are ignored: the old cycle's dates would be stale.
-        "City Intimation Slip": { text: "21st September" },
+        // No year written: taken from the page's other dates (all 2026).
+        "City Intimation Slip": { from: "2026-09-21", to: "2026-09-21" },
         "Tier 1 Exam Date": { from: "2026-09-30", to: "2026-10-30" },
         "Tier 2 Exam Date": { text: "December 2026" },
         Interview: { text: "TBA" },
@@ -95,6 +117,56 @@ describe("parseExamPage", () => {
   it("ignores social / Testbook links and pages with no date tables", () => {
     const html = `<h2>X Overview</h2><table><tr><td>Website</td><td><a href="https://testbook.com/x">tb</a> <a href="https://t.me/x">tg</a></td></tr></table>`;
     expect(parseExamPage(html, "X")).toEqual({ officialWebsite: "", importantDates: {}, skipped: [] });
+  });
+});
+
+describe("parseExamPage skips rows that aren't event dates", () => {
+  const table = (rows) =>
+    `<h2>Exam Dates</h2><table>${rows.map(([l, v]) => `<tr><td>${l}</td><td>${v}</td></tr>`).join("")}</table>`;
+  const labels = (rows) => Object.keys(parseExamPage(table(rows), "X").importantDates);
+
+  it("drops application fees, applicant counts and timings", () => {
+    expect(
+      labels([
+        ["Exam Date", "12th September 2026"],
+        ["SC/ST/PwBD candidates", "Rs.100(expected)"],
+        ["Other Candidates", "₹ 600"],
+        ["Category of candidate", "Application Fee to be paid (Expected)"],
+        ["Number of Applicants", "70000 (Tentative)"],
+        ["Total Vacancies", "1,250"],
+        ["Shift Timing", "To be announced"],
+      ])
+    ).toEqual(["Exam Date"]);
+  });
+
+  it("drops rows whose label is itself a date fragment", () => {
+    expect(labels([["28th July,", "27th August 2026"], ["Admit Card", "20th August 2026"]])).toEqual(["Admit Card"]);
+  });
+
+  it("keeps real events that have no usual date word", () => {
+    expect(
+      labels([
+        ["Paper I", "12th September 2026"],
+        ["Viva Voce", "October 2026"],
+        ["Group Discussion", "To be announced"],
+        ["Age Cut-off Date", "1st August 2026"],
+        ["Application Fee Payment", "28th July 2026"],
+        ["Fee Payment Last Date", "26th June 2026"],
+        ["Final Selection of candidates", "To be Announced"],
+        ["Release of Provisionally Selected Candidates List", "30th September 2026"],
+        ["Application End Date", "30th April 2026 (Without Late Fee)"],
+      ])
+    ).toEqual([
+      "Paper I",
+      "Viva Voce",
+      "Group Discussion",
+      "Age Cut-off Date",
+      "Application Fee Payment",
+      "Fee Payment Last Date",
+      "Final Selection of candidates",
+      "Release of Provisionally Selected Candidates List",
+      "Application End Date",
+    ]);
   });
 });
 
@@ -217,6 +289,18 @@ describe("mergeImportedDates", () => {
     const r = mergeImportedDates(current, lastImported, { "Exam Date": { text: "TBA" } });
     expect(r.dates).toEqual(current);
     expect(r.changed).toEqual([]);
+  });
+
+  it("doesn't bring back a row an admin deleted", () => {
+    // The import wrote "Old Notice"; an admin removed it; the page still lists it.
+    const current = { "Exam Date": day("2026-09-01") };
+    const lastImported = { "Exam Date": day("2026-09-01"), "Old Notice": { text: "October 2027" } };
+    const fresh = { "Exam Date": day("2026-09-01"), "Old Notice": { text: "October 2027" }, New: { text: "TBA" } };
+    const r = mergeImportedDates(current, lastImported, fresh);
+    expect(r.dates).toEqual({ "Exam Date": day("2026-09-01"), New: { text: "TBA" } });
+    expect(r.changed).toEqual(["New"]);
+    // The record keeps the deleted row, so later runs skip it too.
+    expect(r.imported["Old Notice"]).toEqual({ text: "October 2027" });
   });
 
   it("without a record of past imports, only upgrades text to exact dates", () => {

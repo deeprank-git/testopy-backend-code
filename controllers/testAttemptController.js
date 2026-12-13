@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import TestAttempt from "../models/TestAttempt.js";
 import Question from "../models/Question.js";
 import Test from "../models/Test.js";
+import { isSeriesLive } from "../utils/liveContent.js";
 
 // ---------- helpers ----------
 
@@ -119,12 +120,23 @@ const guardWritable = async (attempt) => {
   return null;
 };
 
-// Guard for read/navigation actions (loading a question): "paused" is fine —
-// the point of pausing is that the student can still see where they left
-// off with a frozen timer, they just can't write new answers (see
-// guardWritable above). Only a genuinely-ended attempt is rejected.
+// Guard for loading a question. A paused attempt can't load questions
+// either: the timer is frozen while paused, so reading questions then would
+// give unlimited time to look up answers. 409 (not 400, which means "already
+// submitted") lets the client show its paused screen; the frozen
+// remainingSeconds is included for it.
 const guardActive = async (attempt) => {
-  if (attempt.status === "paused") return null;
+  if (attempt.status === "paused") {
+    return {
+      status: 409,
+      body: {
+        success: false,
+        message: "This attempt is paused. Resume it to see the questions.",
+        status: "paused",
+        remainingSeconds: computeRemainingSeconds(attempt),
+      },
+    };
+  }
 
   const wasExpired = await autoSubmitIfExpired(attempt);
   if (wasExpired || attempt.status !== "in-progress") {
@@ -156,7 +168,8 @@ export const startTest = async (req, res) => {
     if (!test || !test.isActive) {
       return res.status(404).json({ success: false, message: "Test not found" });
     }
-    if (req.user.role !== "admin" && !test.isPublished) {
+    // Students also need the test's exam and category to be live.
+    if (req.user.role !== "admin" && (!test.isPublished || !(await isSeriesLive(test.testSeries)))) {
       return res.status(404).json({ success: false, message: "Test not found" });
     }
 
@@ -284,12 +297,9 @@ export const getQuestionByIndex = async (req, res) => {
       (a) => String(a.question) === String(question._id)
     );
 
-    // Don't persist navigation state while paused — nothing about the
-    // attempt should be written to until it's explicitly resumed.
-    if (attempt.status === "in-progress") {
-      attempt.currentQuestionIndex = index;
-      await attempt.save();
-    }
+    // guardActive above only lets in-progress attempts through.
+    attempt.currentQuestionIndex = index;
+    await attempt.save();
 
     res.status(200).json({
       success: true,
@@ -617,11 +627,11 @@ export const getLeaderboard = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid testId" });
     }
 
-    const test = await Test.findById(testId).select("title totalMarks isActive isPublished");
+    const test = await Test.findById(testId).select("title totalMarks isActive isPublished testSeries");
     if (!test || !test.isActive) {
       return res.status(404).json({ success: false, message: "Test not found" });
     }
-    if (req.user?.role !== "admin" && !test.isPublished) {
+    if (req.user?.role !== "admin" && (!test.isPublished || !(await isSeriesLive(test.testSeries)))) {
       return res.status(404).json({ success: false, message: "Test not found" });
     }
 
@@ -690,7 +700,7 @@ export const getMyAttempts = async (req, res) => {
     const attempts = await TestAttempt.find({ user: req.user.id })
       .populate({
         path: "test",
-        select: "title duration totalMarks testSeries",
+        select: "title duration totalMarks testSeries paperType",
         populate: { path: "testSeries", select: "name image" },
       })
       .sort({ createdAt: -1 })

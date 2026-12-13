@@ -11,7 +11,7 @@ const settingSchema = new mongoose.Schema(
   {
     siteName: {
       type: String,
-      default: "GovtPrep",
+      default: "Testopy",
     },
 
     logo: {

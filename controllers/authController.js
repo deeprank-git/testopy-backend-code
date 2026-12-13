@@ -2,11 +2,17 @@ import fs from 'fs';
 import path from 'path';
 import User from '../models/Users.js';
 import RefreshToken from '../models/RefreshToken.js';
+import TestAttempt from '../models/TestAttempt.js';
+import TypingAttempt from '../models/TypingAttempt.js';
+import StreakActivity from '../models/StreakActivity.js';
+import Report from '../models/Report.js';
+import Notification from '../models/Notification.js';
 import generateToken from '../utils/generateToken.js';
 import crypto from 'crypto';
 import { sendPasswordResetOtpEmail } from '../utils/emailService.js';
 import { toUploadUrl } from '../middleware/upload.js';
 import { escapeRegex } from '../utils/escapeRegex.js';
+import { normalizeMobile } from '../utils/mobile.js';
 
 // Mongo duplicate-key error (e.g. email or username already taken) —
 // surfaced as a 400 with the offending field name instead of a generic 500.
@@ -34,10 +40,19 @@ const issueRefreshToken = async (userId, device = "") => {
 // (see updateMe below) as a separate "complete your profile" step.
 export const registerUser= async(req,res)=>{
     try{
-        const {name,email,mobile,password,role}=req.body;
+        // role is deliberately not read from the body: sign-ups are always
+        // students. Admins promote users from the admin Users page.
+        const {name,email,password}=req.body;
 
         if (!email || !password) {
             return res.status(400).json({ message: "Email and password are required" });
+        }
+        if (typeof req.body.mobile !== "string" || !req.body.mobile.trim()) {
+            return res.status(400).json({ message: "Mobile number is required" });
+        }
+        const mobile = normalizeMobile(req.body.mobile);
+        if (!mobile) {
+            return res.status(400).json({ message: "Please enter a valid 10-digit mobile number" });
         }
         if (password.length < 6) {
             return res.status(400).json({ message: "Password must be at least 6 characters" });
@@ -48,7 +63,7 @@ export const registerUser= async(req,res)=>{
             return res.status(400).json({ message: "email already registered" });
         }
 
-        const newUser = new User({ name, email, mobile, password, role });
+        const newUser = new User({ name, email, mobile, password });
         await newUser.save();
         const token = generateToken(newUser._id, newUser.role);
         const refreshToken = await issueRefreshToken(newUser._id, req.headers["user-agent"]);
@@ -271,6 +286,78 @@ export const getMe = async (req, res) => {
 // Changing the password requires the correct currentPassword — this is the
 // logged-in "change password" flow, distinct from the OTP-based forgot-password
 // flow below (which proves identity via email access instead).
+// DELETE /api/users/me — { password }. Permanently deletes a student's
+// account and the data that belongs only to them: test and typing attempts,
+// reading streaks, question reports, notifications sent to them, their
+// read marks on broadcasts, login sessions and profile picture. Admins are
+// refused so the site can't be left without one by accident; another admin
+// can deactivate an admin account instead.
+export const deleteMe = async (req, res) => {
+    try {
+        const { password } = req.body ?? {};
+        if (!password) {
+            return res.status(400).json({ success: false, message: "Enter your password to delete your account" });
+        }
+        if (req.user.role === "admin") {
+            return res.status(403).json({ success: false, message: "Admin accounts can't be deleted from the profile page" });
+        }
+
+        const user = await User.findById(req.user._id);
+        if (!user) {
+            return res.status(404).json({ success: false, message: "User not found" });
+        }
+        if (!(await user.comparePassword(password))) {
+            return res.status(400).json({ success: false, message: "Password is incorrect" });
+        }
+
+        const uid = user._id;
+        // The user goes first: once it's gone the old login no longer works,
+        // even if a cleanup step below fails.
+        await User.deleteOne({ _id: uid });
+        await Promise.all([
+            RefreshToken.deleteMany({ user: uid }),
+            TestAttempt.deleteMany({ user: uid }),
+            TypingAttempt.deleteMany({ user: uid }),
+            StreakActivity.deleteMany({ user: uid }),
+            Report.deleteMany({ user: uid }),
+            Notification.deleteMany({ user: uid }),
+            Notification.updateMany({ readBy: uid }, { $pull: { readBy: uid } }),
+        ]);
+        if (user.profilePicture) {
+            fs.unlink(path.join(process.cwd(), user.profilePicture), () => {});
+        }
+
+        res.status(200).json({ success: true, message: "Your account has been deleted" });
+    } catch (error) {
+        res.status(500).json({ success: false, message: "Error deleting account", error: error.message });
+    }
+};
+
+// PATCH /api/users/me/notification-preferences — { examAlerts: boolean }
+export const updateNotificationPrefs = async (req, res) => {
+    try {
+        const { examAlerts } = req.body ?? {};
+        if (typeof examAlerts !== "boolean") {
+            return res.status(400).json({ success: false, message: "examAlerts must be true or false" });
+        }
+        const user = await User.findByIdAndUpdate(
+            req.user._id,
+            { $set: { "notificationPrefs.examAlerts": examAlerts } },
+            { new: true, runValidators: true }
+        ).select("notificationPrefs");
+        if (!user) {
+            return res.status(404).json({ success: false, message: "User not found" });
+        }
+        res.status(200).json({
+            success: true,
+            message: "Notification settings saved",
+            data: { examAlerts: user.notificationPrefs.examAlerts },
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: "Error saving notification settings", error: error.message });
+    }
+};
+
 export const updateMe = async (req, res) => {
     try {
         const { name, email, mobile, username, address, country, city, password, currentPassword } = req.body;
