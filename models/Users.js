@@ -40,6 +40,21 @@ const UserSchema = new mongoose.Schema(
       default: "",
     },
 
+    // "" for accounts that never said. Picks the avatar collection and the
+    // default avatar shown when none is chosen (see utils/avatars.js).
+    gender: {
+      type: String,
+      enum: ["", "male", "female", "unspecified"],
+      default: "",
+    },
+
+    // Illustrated avatar id (utils/avatars.js). An uploaded profilePicture,
+    // when set, is shown instead.
+    avatar: {
+      type: String,
+      default: "",
+    },
+
     address: {
       type: String,
       default: "",

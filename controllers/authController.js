@@ -13,6 +13,7 @@ import { sendPasswordResetOtpEmail } from '../utils/emailService.js';
 import { toUploadUrl } from '../middleware/upload.js';
 import { escapeRegex } from '../utils/escapeRegex.js';
 import { normalizeMobile } from '../utils/mobile.js';
+import { isAvatarId, isGender } from '../utils/avatars.js';
 
 // Mongo duplicate-key error (e.g. email or username already taken) —
 // surfaced as a 400 with the offending field name instead of a generic 500.
@@ -127,6 +128,8 @@ export const loginUser = async (req, res) => {
                 email: user.email,
                 username: user.username,
                 profilePicture: user.profilePicture,
+                gender: user.gender,
+                avatar: user.avatar,
                 role: user.role,
                 isActive: user.isActive
             }
@@ -360,7 +363,14 @@ export const updateNotificationPrefs = async (req, res) => {
 
 export const updateMe = async (req, res) => {
     try {
-        const { name, email, mobile, username, address, country, city, password, currentPassword } = req.body;
+        const { name, email, mobile, username, address, country, city, password, currentPassword, gender, avatar } = req.body;
+
+        if (gender !== undefined && !isGender(gender)) {
+            return res.status(400).json({ success: false, message: "Gender must be male, female or unspecified" });
+        }
+        if (avatar !== undefined && !isAvatarId(avatar)) {
+            return res.status(400).json({ success: false, message: "Unknown avatar" });
+        }
 
         const user = await User.findById(req.user.id);
         if (!user) {
@@ -374,6 +384,7 @@ export const updateMe = async (req, res) => {
         if (address !== undefined) user.address = address;
         if (country !== undefined) user.country = country;
         if (city !== undefined) user.city = city;
+        if (gender !== undefined) user.gender = gender;
 
         if (password) {
             if (!currentPassword) {
@@ -387,6 +398,16 @@ export const updateMe = async (req, res) => {
                 return res.status(400).json({ success: false, message: "Current password is incorrect" });
             }
             user.password = password; // pre('save') hook re-hashes automatically
+        }
+
+        // Choosing an illustrated avatar replaces an uploaded photo (unless a
+        // new photo rides along in the same request, handled just below).
+        if (avatar !== undefined) {
+            user.avatar = avatar;
+            if (!req.file && user.profilePicture) {
+                fs.unlink(path.join(process.cwd(), user.profilePicture), () => {});
+                user.profilePicture = "";
+            }
         }
 
         // New profile picture uploaded — swap it in and best-effort clean up the old file.
@@ -412,6 +433,8 @@ export const updateMe = async (req, res) => {
                 mobile: user.mobile,
                 username: user.username,
                 profilePicture: user.profilePicture,
+                gender: user.gender,
+                avatar: user.avatar,
                 address: user.address,
                 country: user.country,
                 city: user.city,
