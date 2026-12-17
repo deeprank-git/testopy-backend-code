@@ -33,6 +33,13 @@ const settingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    // Site-wide <title> and meta description (admin SEO page). Empty means
+    // the frontend's built-in text applies.
+    seo: {
+      metaTitle: { type: String, default: "", trim: true },
+      metaDescription: { type: String, default: "", trim: true },
+    },
   },
   { timestamps: true }
 );
