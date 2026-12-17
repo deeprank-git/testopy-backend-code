@@ -18,7 +18,12 @@ export const getSettings = async (req, res) => {
   }
 };
 
-const SEO_LIMITS = { metaTitle: 200, metaDescription: 500 };
+const SEO_LIMITS = { metaTitle: 200, metaDescription: 500, ogImage: 1000 };
+
+// The share image must be an uploaded file (/uploads/…) or an http(s) URL, in
+// a format every sharing app shows (WhatsApp, Facebook and others skip WebP/SVG).
+const SHARE_IMAGE_LINK = /^(\/uploads\/|https?:\/\/)/i;
+const SHARE_IMAGE_FORMAT = /\.(png|jpe?g|gif)([?#].*)?$/i;
 
 // Checks req.body.seo; returns an error message, or null when it is valid.
 const seoError = (seo) => {
@@ -30,6 +35,13 @@ const seoError = (seo) => {
     if (value === undefined) continue;
     if (typeof value !== "string") return `seo.${key} must be text`;
     if (value.trim().length > max) return `seo.${key} must be at most ${max} characters`;
+  }
+  const image = typeof seo.ogImage === "string" ? seo.ogImage.trim() : "";
+  if (image && !SHARE_IMAGE_LINK.test(image)) {
+    return "The share image must be an uploaded file or a link starting with http:// or https://";
+  }
+  if (image && !SHARE_IMAGE_FORMAT.test(image)) {
+    return "The share image must be a PNG, JPG or GIF";
   }
   return null;
 };
