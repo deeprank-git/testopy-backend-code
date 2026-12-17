@@ -34,4 +34,33 @@ const signupVerificationSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-export default mongoose.model("SignupVerification", signupVerificationSchema);
+const SignupVerification = mongoose.model("SignupVerification", signupVerificationSchema);
+
+// The first build of this feature made `email` a plain index. A database
+// that ran it has a non-unique "email_1", which blocks the unique one (same
+// name), so Mongoose's own index build fails there. This brings the indexes
+// in line with the schema: it keeps the newest pending sign-up per email
+// (the older build could leave several; a unique index needs one), then
+// lets syncIndexes drop the stale index and build the unique one. Pending
+// sign-ups are short-lived, so a dropped duplicate just means filling in
+// the form again. Runs once per process; a failure is retried next call.
+let indexesReady;
+export const ensureSignupIndexes = ({ fresh = false } = {}) => {
+  if (fresh) indexesReady = undefined;
+  indexesReady ??= (async () => {
+    const dupes = await SignupVerification.aggregate([
+      { $sort: { createdAt: -1 } },
+      { $group: { _id: "$email", ids: { $push: "$_id" }, n: { $sum: 1 } } },
+      { $match: { n: { $gt: 1 } } },
+    ]);
+    const extra = dupes.flatMap((d) => d.ids.slice(1));
+    if (extra.length) await SignupVerification.deleteMany({ _id: { $in: extra } });
+    await SignupVerification.syncIndexes();
+  })().catch((error) => {
+    indexesReady = undefined;
+    throw error;
+  });
+  return indexesReady;
+};
+
+export default SignupVerification;

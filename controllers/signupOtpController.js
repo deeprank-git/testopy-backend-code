@@ -19,7 +19,7 @@
 import crypto from "crypto";
 import bcrypt from "bcrypt";
 import User from "../models/Users.js";
-import SignupVerification from "../models/SignupVerification.js";
+import SignupVerification, { ensureSignupIndexes } from "../models/SignupVerification.js";
 import generateToken from "../utils/generateToken.js";
 import { sendSignupOtpEmail } from "../utils/emailService.js";
 import { normalizeMobile } from "../utils/mobile.js";
@@ -114,7 +114,7 @@ export const sendSignupOtp = async (req, res) => {
     // cooldown runs the filter matches nothing, the upsert's insert hits the
     // unique index, and that is the "too soon" answer. So two submits at once
     // send one email and leave one sign-up.
-    await SignupVerification.init(); // the unique index must exist first
+    await ensureSignupIndexes(); // the unique index must exist first
     const otp = newOtp();
     const now = Date.now();
     let verification;
