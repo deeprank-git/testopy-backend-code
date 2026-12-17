@@ -194,7 +194,7 @@ export const startTest = async (req, res) => {
           resumed: true,
           message:
             attempt.status === "paused"
-              ? "You have a paused attempt for this test — resume it to continue"
+              ? "You have a paused attempt for this test - resume it to continue"
               : "Resuming your in-progress attempt",
           data: { ...attempt.toObject(), remainingSeconds: computeRemainingSeconds(attempt) },
         });
@@ -239,7 +239,7 @@ export const startTest = async (req, res) => {
             resumed: true,
             message:
               attempt.status === "paused"
-                ? "You have a paused attempt for this test — resume it to continue"
+                ? "You have a paused attempt for this test - resume it to continue"
                 : "Resuming your in-progress attempt",
             data: { ...attempt.toObject(), remainingSeconds: computeRemainingSeconds(attempt) },
           });
