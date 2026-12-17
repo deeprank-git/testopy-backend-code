@@ -28,12 +28,12 @@ afterEach(clearTestDb);
 describe("PUT /users/me avatar and gender", () => {
   it("saves a chosen avatar and returns it", async () => {
     const user = await createStudent();
-    const res = await updateMe(user, { avatar: "m05" });
+    const res = await updateMe(user, { avatar: "f00" });
     expect(res.status).toBe(200);
-    expect(res.body.data.avatar).toBe("m05");
+    expect(res.body.data.avatar).toBe("f00");
 
     const me = await request(app).get("/api/users/me").set("Authorization", bearer(user));
-    expect(me.body.data.avatar).toBe("m05");
+    expect(me.body.data.avatar).toBe("f00");
   });
 
   it("choosing an avatar replaces an uploaded photo", async () => {
@@ -44,7 +44,7 @@ describe("PUT /users/me avatar and gender", () => {
     const rel = `/uploads/${path.basename(file)}`;
     const user = await createStudent({ profilePicture: rel });
 
-    const res = await updateMe(user, { avatar: "f03" });
+    const res = await updateMe(user, { avatar: "m00" });
     expect(res.status).toBe(200);
     expect(res.body.data.profilePicture).toBe("");
     expect((await User.findById(user._id)).profilePicture).toBe("");
@@ -52,10 +52,12 @@ describe("PUT /users/me avatar and gender", () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
-  it("refuses an unknown avatar id", async () => {
+  it("refuses an unknown or retired avatar id", async () => {
     const user = await createStudent();
-    const res = await updateMe(user, { avatar: "../../etc" });
-    expect(res.status).toBe(400);
+    for (const avatar of ["../../etc", "m05", "n02"]) {
+      const res = await updateMe(user, { avatar });
+      expect(res.status).toBe(400);
+    }
     expect((await User.findById(user._id)).avatar).toBe("");
   });
 
@@ -72,12 +74,12 @@ describe("PUT /users/me avatar and gender", () => {
   });
 
   it("login returns the saved avatar and gender", async () => {
-    const user = await createStudent({ avatar: "n02", gender: "unspecified" });
+    const user = await createStudent({ avatar: "f00", gender: "unspecified" });
     const res = await request(app)
       .post("/api/auth/login")
       .send({ email: user.email, password: "Passw0rd!" });
     expect(res.status).toBe(200);
-    expect(res.body.user.avatar).toBe("n02");
+    expect(res.body.user.avatar).toBe("f00");
     expect(res.body.user.gender).toBe("unspecified");
   });
 });
