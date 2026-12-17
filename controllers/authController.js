@@ -12,7 +12,6 @@ import crypto from 'crypto';
 import { sendPasswordResetOtpEmail } from '../utils/emailService.js';
 import { toUploadUrl } from '../middleware/upload.js';
 import { escapeRegex } from '../utils/escapeRegex.js';
-import { normalizeMobile } from '../utils/mobile.js';
 import { isAvatarId, isGender } from '../utils/avatars.js';
 
 // Mongo duplicate-key error (e.g. email or username already taken) —
@@ -26,9 +25,9 @@ const RESET_OTP_MAX_ATTEMPTS = 5;
 
 // Issues a long-lived refresh token, stores it in Mongo (so it can be
 // revoked / rotated / listed per-device), and returns the raw string to
-// send back to the client. Kept here rather than in utils/ since it's
-// only ever used from this file's auth flows.
-const issueRefreshToken = async (userId, device = "") => {
+// send back to the client. Also used by the email-code sign-up
+// (controllers/signupOtpController.js).
+export const issueRefreshToken = async (userId, device = "") => {
     const token = crypto.randomBytes(48).toString("hex");
     const expiresAt = new Date(Date.now() + REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000);
 
@@ -36,59 +35,11 @@ const issueRefreshToken = async (userId, device = "") => {
     return token;
 };
 
-// Registration only collects the essentials. username, profilePicture,
-// address, country and city are filled in afterwards via PUT /api/users/me
-// (see updateMe below) as a separate "complete your profile" step.
-export const registerUser= async(req,res)=>{
-    try{
-        // role is deliberately not read from the body: sign-ups are always
-        // students. Admins promote users from the admin Users page.
-        const {name,email,password}=req.body;
-
-        if (!email || !password) {
-            return res.status(400).json({ message: "Email and password are required" });
-        }
-        if (typeof req.body.mobile !== "string" || !req.body.mobile.trim()) {
-            return res.status(400).json({ message: "Mobile number is required" });
-        }
-        const mobile = normalizeMobile(req.body.mobile);
-        if (!mobile) {
-            return res.status(400).json({ message: "Please enter a valid 10-digit mobile number" });
-        }
-        if (password.length < 6) {
-            return res.status(400).json({ message: "Password must be at least 6 characters" });
-        }
-
-        const userExists = await User.findOne({ email });
-        if (userExists) {
-            return res.status(400).json({ message: "email already registered" });
-        }
-
-        const newUser = new User({ name, email, mobile, password });
-        await newUser.save();
-        const token = generateToken(newUser._id, newUser.role);
-        const refreshToken = await issueRefreshToken(newUser._id, req.headers["user-agent"]);
-
-        res.status(201).json({
-            message: 'User registered successfully!',
-            token,
-            refreshToken,
-            user: {
-                id: newUser._id,
-                name: newUser.name,
-                email: newUser.email,
-                mobile: newUser.mobile,
-                role: newUser.role,
-                isActive: newUser.isActive
-            }
-        });
-    }catch(error){
-        if (isDuplicateKeyError(error)) {
-            return res.status(400).json({ message: `${duplicateKeyField(error)} already taken` });
-        }
-        res.status(500).json({ message: 'Server error', error: error.message });
-    }
-}
+// Sign-up lives in controllers/signupOtpController.js: the account is only
+// created once the emailed code is verified. Registration collects the
+// essentials; username, profilePicture, address, country and city are filled
+// in afterwards via PUT /api/users/me (see updateMe below). Sign-ups are
+// always students; admins promote users from the admin Users page.
 
 export const loginUser = async (req, res) => {
     try {

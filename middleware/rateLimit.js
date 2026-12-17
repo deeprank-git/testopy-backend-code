@@ -66,3 +66,28 @@ export const resetPasswordLimiter = limiter({
   limit: 20,
   message: "Too many password reset attempts. Try again in 15 minutes.",
 });
+
+// Sign-up codes. registerLimiter (above) caps sign-ups started per IP; these
+// cap mail sent to one address and code guessing. Each code also allows only
+// a few tries, and resends have a 60s cooldown and a cap of 5
+// (controllers/signupOtpController.js). The per-email limit counts send-otp
+// and resend-otp together: one sign-up can use 6 (first code + 5 resends),
+// so 10 leaves room to submit the form again once or twice.
+export const signupOtpEmailLimiter = limiter({
+  windowMs: 60 * MINUTE,
+  limit: 10,
+  keyGenerator: (req) => `signup-otp:${emailKey(req) || ipKeyGenerator(req.ip)}`,
+  message: "Too many verification codes requested for this email. Try again in an hour.",
+});
+
+export const resendSignupOtpLimiter = limiter({
+  windowMs: 15 * MINUTE,
+  limit: 10,
+  message: "Too many code requests. Try again in 15 minutes.",
+});
+
+export const verifySignupOtpLimiter = limiter({
+  windowMs: 15 * MINUTE,
+  limit: 30,
+  message: "Too many verification attempts. Try again in 15 minutes.",
+});
