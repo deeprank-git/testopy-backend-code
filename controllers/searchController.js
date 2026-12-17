@@ -11,6 +11,7 @@ import Category from "../models/Category.js";
 import Test from "../models/Test.js";
 import TestSeries from "../models/TestSeries.js";
 import CurrentAffairs from "../models/CurrentAffairs.js";
+import { CATEGORY_LOGO, withLogoKeepCategoryId } from "../utils/seriesLogo.js";
 
 const PER_TYPE_LIMIT = 10;
 
@@ -36,9 +37,11 @@ export const globalSearch = async (req, res) => {
         .lean(),
 
       TestSeries.find({ name: regex, isActive: true, isPublished: true })
-        .select("name description category")
+        .select("name description category image")
+        .populate(CATEGORY_LOGO)
         .limit(PER_TYPE_LIMIT)
-        .lean(),
+        .lean()
+        .then((list) => list.map(withLogoKeepCategoryId)),
 
       CurrentAffairs.find({
         isActive: true,

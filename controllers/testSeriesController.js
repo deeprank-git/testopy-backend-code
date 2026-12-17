@@ -7,6 +7,7 @@ import { toUploadUrl } from "../middleware/upload.js";
 // importantDates entries: exact { from, to }, free { text }, or both — see utils/importantDates.js.
 import { parseImportantDatesField } from "../utils/importantDates.js";
 import { parseExamDetailsField } from "../utils/examDetails.js";
+import { withLogo, withLogoLookup } from "../utils/seriesLogo.js";
 
 // The body minus the JSON-string fields, which applyJsonFields parses separately.
 function withoutJsonFields(body) {
@@ -52,12 +53,12 @@ export const getTestSeries = async (req, res) => {
       filter.category = req.query.category;
     }
 
-    const query = TestSeries.find(filter).populate("category", "name slug").sort({ createdAt: -1 });
+    const query = TestSeries.find(filter).populate("category", "name slug image").sort({ createdAt: -1 });
     // examDetails can be long and only the exam page (GET /:id) shows it, so
     // student lists leave it out. Admins keep it: the edit drawer opens from
     // the list, and saving without it would wipe the sections.
     if (req.user?.role !== "admin") query.select("-examDetails");
-    const series = await query.lean();
+    const series = (await query.lean()).map((s) => withLogo(s));
 
     res.status(200).json({
       success: true,
@@ -94,7 +95,7 @@ export const getTestSeriesById = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: series,
+      data: await withLogoLookup(series),
     });
   } catch (error) {
     res.status(500).json({
