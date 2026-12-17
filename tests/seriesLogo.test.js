@@ -122,3 +122,53 @@ describe("test series logo falls back to the category logo", () => {
     expect(byName["SSC CGL"].logo).toBe(OWN_LOGO);
   });
 });
+
+describe("PATCH /admin/test-series/:id removeImage", () => {
+  const adminBearer = async () => {
+    const admin = await User.create({
+      email: `a-${new mongoose.Types.ObjectId()}@example.com`,
+      password: "Passw0rd!",
+      role: "admin",
+    });
+    return bearer(admin);
+  };
+
+  it("clears the series' own logo and deletes its file, so the category logo shows", async () => {
+    const fs = await import("fs");
+    const path = await import("path");
+    const dir = path.join(process.cwd(), "uploads", "testseries_image");
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `test-remove-${Date.now()}.png`;
+    fs.writeFileSync(path.join(dir, name), "x");
+    const { category } = await seed();
+    const s = await TestSeries.create({
+      name: "SSC GD",
+      category: category._id,
+      image: `/uploads/testseries_image/${name}`,
+      isPublished: true,
+    });
+
+    const res = await request(app)
+      .patch(`/api/admin/test-series/${s._id}`)
+      .set("Authorization", await adminBearer())
+      .field("removeImage", "true");
+    expect(res.status).toBe(200);
+    expect(res.body.data.image).toBe("");
+    expect((await TestSeries.findById(s._id)).image).toBe("");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fs.existsSync(path.join(dir, name))).toBe(false);
+
+    const pub = await request(app).get(`/api/test-series/${s._id}`);
+    expect(pub.body.data.logo).toBe(CAT_LOGO);
+  });
+
+  it("leaves the logo alone without removeImage", async () => {
+    const { own } = await seed();
+    const res = await request(app)
+      .patch(`/api/admin/test-series/${own._id}`)
+      .set("Authorization", await adminBearer())
+      .field("isPopular", "true");
+    expect(res.status).toBe(200);
+    expect(res.body.data.image).toBe(OWN_LOGO);
+  });
+});

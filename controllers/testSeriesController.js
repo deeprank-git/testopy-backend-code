@@ -14,6 +14,7 @@ function withoutJsonFields(body) {
   const rest = { ...body };
   delete rest.importantDates;
   delete rest.examDetails;
+  delete rest.removeImage;
   return rest;
 }
 
@@ -148,7 +149,11 @@ export const updateTestSeries = async (req, res) => {
     const jsonError = applyJsonFields(req.body, payload);
     if (jsonError) return res.status(400).json({ success: false, message: jsonError });
 
-    if (req.files?.image?.[0] || req.files?.notificationPdf?.[0]) {
+    // removeImage=true clears the series' own logo, so it shows its
+    // category's again (utils/seriesLogo.js). A new upload wins over it.
+    const removeImage = String(req.body.removeImage) === "true" && !req.files?.image?.[0];
+
+    if (req.files?.image?.[0] || req.files?.notificationPdf?.[0] || removeImage) {
       const existing = await TestSeries.findById(req.params.id);
       if (!existing) {
         return res.status(404).json({
@@ -156,13 +161,19 @@ export const updateTestSeries = async (req, res) => {
           message: "Test Series not found",
         });
       }
-      if (req.files.image?.[0]) {
+      if (removeImage) {
+        payload.image = "";
+        if (existing.image) {
+          fs.unlink(path.join(process.cwd(), existing.image), () => {});
+        }
+      }
+      if (req.files?.image?.[0]) {
         payload.image = toUploadUrl(req.files.image[0]);
         if (existing.image) {
           fs.unlink(path.join(process.cwd(), existing.image), () => {});
         }
       }
-      if (req.files.notificationPdf?.[0]) {
+      if (req.files?.notificationPdf?.[0]) {
         payload.notificationPdf = toUploadUrl(req.files.notificationPdf[0]);
         if (existing.notificationPdf) {
           fs.unlink(path.join(process.cwd(), existing.notificationPdf), () => {});
