@@ -195,13 +195,15 @@ const escapeHtml = (s = '') =>
  */
 export const sendContactNotificationEmail = async (to, msg) => {
   const phone = msg.phone || '—';
-  const text = `New Contact Us message\n\nName: ${msg.name}\nEmail: ${msg.email}\nPhone: ${phone}\n\n${msg.message}\n`;
+  const topic = msg.subject || '—';
+  const text = `New Contact Us message\n\nName: ${msg.name}\nEmail: ${msg.email}\nPhone: ${phone}\nSubject: ${topic}\n\n${msg.message}\n`;
   const html = `
     <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px;">
       <h2>New Contact Us message</h2>
       <p><strong>Name:</strong> ${escapeHtml(msg.name)}<br>
          <strong>Email:</strong> ${escapeHtml(msg.email)}<br>
-         <strong>Phone:</strong> ${escapeHtml(phone)}</p>
+         <strong>Phone:</strong> ${escapeHtml(phone)}<br>
+         <strong>Subject:</strong> ${escapeHtml(topic)}</p>
       <p style="white-space: pre-wrap; background: #f6f6f6; padding: 12px; border-radius: 6px;">${escapeHtml(msg.message)}</p>
     </div>`;
 
@@ -210,7 +212,7 @@ export const sendContactNotificationEmail = async (to, msg) => {
       from: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'noreply@testopy.com',
       to,
       replyTo: msg.email,
-      subject: `Contact Us: ${msg.name}`,
+      subject: msg.subject ? `Contact Us: ${msg.subject} (${msg.name})` : `Contact Us: ${msg.name}`,
       text,
       html,
     });

@@ -21,6 +21,7 @@ export const submitContactMessage = async (req, res) => {
     const name = str(req.body?.name);
     const email = str(req.body?.email).toLowerCase();
     const phone = str(req.body?.phone);
+    const subject = str(req.body?.subject);
     const message = str(req.body?.message);
 
     const fail = (msg) => res.status(400).json({ success: false, message: msg });
@@ -29,10 +30,11 @@ export const submitContactMessage = async (req, res) => {
     if (!email) return fail("Email is required");
     if (!EMAIL_RE.test(email) || email.length > 200) return fail("Please enter a valid email");
     if (phone && !PHONE_RE.test(phone)) return fail("Please enter a valid phone number");
+    if (subject.length > 200) return fail("Subject must be at most 200 characters");
     if (!message) return fail("Message is required");
     if (message.length > 5000) return fail("Message must be at most 5000 characters");
 
-    const saved = await ContactMessage.create({ name, email, phone, message });
+    const saved = await ContactMessage.create({ name, email, phone, subject, message });
 
     // Notify the team by email when a recipient is configured. Best effort:
     // the message is already stored, so a mail failure must not fail the request.

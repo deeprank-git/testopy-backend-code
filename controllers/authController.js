@@ -429,19 +429,42 @@ export const updateMe = async (req, res) => {
 
 // ============ ADMIN USER MANAGEMENT ============
 
-// GET /api/admin/users?role=&isActive=
+// GET /api/admin/users?role=&isActive=&search=&limit=&page=
 export const getAllUsers = async (req, res) => {
     try {
         const filter = {};
         if (req.query.role) filter.role = req.query.role;
         if (req.query.isActive !== undefined) filter.isActive = req.query.isActive === "true";
 
-        // Optional ?search= (name or email, literal, case-insensitive) and ?limit=1..100.
-        // Without them every matching user is returned, as the Users page expects.
+        // Optional ?search= (name, email or mobile; literal, case-insensitive) and ?limit=1..100.
+        // Without them every matching user is returned.
         const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
         if (search) {
             const re = new RegExp(escapeRegex(search), "i");
-            filter.$or = [{ name: re }, { email: re }];
+            filter.$or = [{ name: re }, { email: re }, { mobile: re }];
+        }
+
+        // ?page=N switches to paged results (limit defaults to 20) with
+        // total/page/pages, for the admin Users table.
+        if (req.query.page !== undefined) {
+            const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+            const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+            const [users, total] = await Promise.all([
+                User.find(filter)
+                    .select("-password")
+                    .sort({ createdAt: -1 })
+                    .skip((page - 1) * limit)
+                    .limit(limit),
+                User.countDocuments(filter),
+            ]);
+            return res.status(200).json({
+                success: true,
+                count: users.length,
+                total,
+                page,
+                pages: Math.max(1, Math.ceil(total / limit)),
+                data: users,
+            });
         }
 
         let query = User.find(filter).select("-password").sort({ createdAt: -1 });
@@ -474,6 +497,17 @@ export const updateUserByAdmin = async (req, res) => {
     try {
         const { role, isActive, name, email, mobile } = req.body;
         const update = {};
+
+        // An admin can't demote or deactivate their own account. Only active
+        // admins reach this route, so this also means the last admin can
+        // never be removed: whoever makes the change stays an admin.
+        const removesAdmin = (role !== undefined && role !== "admin") || isActive === false;
+        if (removesAdmin && String(req.user?._id) === String(req.params.id)) {
+            return res.status(400).json({
+                success: false,
+                message: "You can't remove your own admin access.",
+            });
+        }
 
         if (role !== undefined) update.role = role;
         if (isActive !== undefined) update.isActive = isActive;
