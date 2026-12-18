@@ -1,6 +1,12 @@
 // controllers/pageController.js
 
 import Page from "../models/Page.js";
+import { sanitizeRichText } from "../utils/contentData.js";
+
+// The site renders page content as HTML, so string content is sanitized on
+// every save (the same rules as CMS rich text). Structured content is kept.
+const cleanContent = (content) =>
+  typeof content === "string" ? sanitizeRichText(content) : content;
 
 // ✅ GET /api/pages/:slug — public, only published pages
 export const getPageBySlug = async (req, res) => {
@@ -51,7 +57,7 @@ export const createPage = async (req, res) => {
     const page = await Page.create({
       slug,
       title,
-      content,
+      content: cleanContent(content),
       status,
       updatedBy: req.user.id,
     });
@@ -71,7 +77,11 @@ export const updatePage = async (req, res) => {
   try {
     const updated = await Page.findByIdAndUpdate(
       req.params.id,
-      { ...req.body, updatedBy: req.user.id },
+      {
+        ...req.body,
+        ...("content" in req.body ? { content: cleanContent(req.body.content) } : {}),
+        updatedBy: req.user.id,
+      },
       { new: true, runValidators: true }
     );
 
