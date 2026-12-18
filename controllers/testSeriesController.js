@@ -7,12 +7,14 @@ import { toUploadUrl } from "../middleware/upload.js";
 // importantDates entries: exact { from, to }, free { text }, or both — see utils/importantDates.js.
 import { parseImportantDatesField } from "../utils/importantDates.js";
 import { parseExamDetailsField } from "../utils/examDetails.js";
+import { withLogo, withLogoLookup } from "../utils/seriesLogo.js";
 
 // The body minus the JSON-string fields, which applyJsonFields parses separately.
 function withoutJsonFields(body) {
   const rest = { ...body };
   delete rest.importantDates;
   delete rest.examDetails;
+  delete rest.removeImage;
   return rest;
 }
 
@@ -52,12 +54,12 @@ export const getTestSeries = async (req, res) => {
       filter.category = req.query.category;
     }
 
-    const query = TestSeries.find(filter).populate("category", "name slug").sort({ createdAt: -1 });
+    const query = TestSeries.find(filter).populate("category", "name slug image").sort({ createdAt: -1 });
     // examDetails can be long and only the exam page (GET /:id) shows it, so
     // student lists leave it out. Admins keep it: the edit drawer opens from
     // the list, and saving without it would wipe the sections.
     if (req.user?.role !== "admin") query.select("-examDetails");
-    const series = await query.lean();
+    const series = (await query.lean()).map((s) => withLogo(s));
 
     res.status(200).json({
       success: true,
@@ -94,7 +96,7 @@ export const getTestSeriesById = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: series,
+      data: await withLogoLookup(series),
     });
   } catch (error) {
     res.status(500).json({
@@ -147,7 +149,11 @@ export const updateTestSeries = async (req, res) => {
     const jsonError = applyJsonFields(req.body, payload);
     if (jsonError) return res.status(400).json({ success: false, message: jsonError });
 
-    if (req.files?.image?.[0] || req.files?.notificationPdf?.[0]) {
+    // removeImage=true clears the series' own logo, so it shows its
+    // category's again (utils/seriesLogo.js). A new upload wins over it.
+    const removeImage = String(req.body.removeImage) === "true" && !req.files?.image?.[0];
+
+    if (req.files?.image?.[0] || req.files?.notificationPdf?.[0] || removeImage) {
       const existing = await TestSeries.findById(req.params.id);
       if (!existing) {
         return res.status(404).json({
@@ -155,13 +161,19 @@ export const updateTestSeries = async (req, res) => {
           message: "Test Series not found",
         });
       }
-      if (req.files.image?.[0]) {
+      if (removeImage) {
+        payload.image = "";
+        if (existing.image) {
+          fs.unlink(path.join(process.cwd(), existing.image), () => {});
+        }
+      }
+      if (req.files?.image?.[0]) {
         payload.image = toUploadUrl(req.files.image[0]);
         if (existing.image) {
           fs.unlink(path.join(process.cwd(), existing.image), () => {});
         }
       }
-      if (req.files.notificationPdf?.[0]) {
+      if (req.files?.notificationPdf?.[0]) {
         payload.notificationPdf = toUploadUrl(req.files.notificationPdf[0]);
         if (existing.notificationPdf) {
           fs.unlink(path.join(process.cwd(), existing.notificationPdf), () => {});

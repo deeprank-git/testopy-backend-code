@@ -135,6 +135,95 @@ export const sendPasswordResetOtpEmail = async (email, otp) => {
 };
 
 /**
+ * Send the sign-up email verification code. Goes out from the same
+ * env-configured mailbox (EMAIL_FROM over the transporter above) as the
+ * password reset code.
+ * @param {string} email - Address being verified
+ * @param {string} otp - 6-digit one-time code
+ * @param {number} minutes - How long the code stays valid
+ * @returns {Promise<Object>} - Nodemailer response
+ */
+export const sendSignupOtpEmail = async (email, otp, minutes = 10) => {
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <style>
+          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+          .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+          .header { background-color: #007bff; color: white; padding: 20px; border-radius: 5px 5px 0 0; }
+          .content { background-color: #f9f9f9; padding: 20px; border-radius: 0 0 5px 5px; }
+          .otp { display: inline-block; background-color: #fff; color: #007bff; font-size: 32px; font-weight: bold; letter-spacing: 8px; padding: 16px 24px; border-radius: 5px; margin: 20px 0; border: 1px dashed #007bff; }
+          .footer { margin-top: 20px; font-size: 12px; color: #666; text-align: center; }
+          .warning { background-color: #fff3cd; border: 1px solid #ffc107; padding: 10px; border-radius: 5px; margin-top: 20px; }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header">
+            <h1>Verify Your Email</h1>
+          </div>
+          <div class="content">
+            <p>Hello,</p>
+            <p>Thanks for signing up for Testopy. Enter the code below to verify your email and create your account:</p>
+
+            <div class="otp">${otp}</div>
+
+            <p><strong>This code expires in ${minutes} minutes.</strong></p>
+
+            <div class="warning">
+              <p><strong>⚠️ Security Notice:</strong></p>
+              <p>If you did not try to create a Testopy account, you can ignore this email. Never share this code with anyone.</p>
+            </div>
+
+            <p>Best regards,<br>The Testopy Team</p>
+          </div>
+          <div class="footer">
+            <p>© 2026 Testopy. All rights reserved.</p>
+            <p>This is an automated email. Please do not reply.</p>
+          </div>
+        </div>
+      </body>
+    </html>
+  `;
+
+  const textContent = `
+    Verify Your Email
+
+    Hello,
+
+    Thanks for signing up for Testopy. Enter this code to verify your email and create your account:
+
+    ${otp}
+
+    This code expires in ${minutes} minutes.
+
+    If you did not try to create a Testopy account, you can ignore this email. Never share this code with anyone.
+
+    Best regards,
+    The Testopy Team
+
+    © 2026 Testopy. All rights reserved.
+  `;
+
+  try {
+    const mailOptions = {
+      from: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'noreply@testopy.com',
+      to: email,
+      subject: 'Your Testopy Verification Code',
+      text: textContent,
+      html: htmlContent,
+    };
+
+    const info = await getTransporter().sendMail(mailOptions);
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    console.error('Error sending sign-up OTP email:', error);
+    throw error;
+  }
+};
+
+/**
  * Send account confirmation email (for future use)
  * @param {string} email - User's email address
  * @param {string} confirmationUrl - Full confirmation URL
@@ -195,13 +284,15 @@ const escapeHtml = (s = '') =>
  */
 export const sendContactNotificationEmail = async (to, msg) => {
   const phone = msg.phone || '—';
-  const text = `New Contact Us message\n\nName: ${msg.name}\nEmail: ${msg.email}\nPhone: ${phone}\n\n${msg.message}\n`;
+  const topic = msg.subject || '—';
+  const text = `New Contact Us message\n\nName: ${msg.name}\nEmail: ${msg.email}\nPhone: ${phone}\nSubject: ${topic}\n\n${msg.message}\n`;
   const html = `
     <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px;">
       <h2>New Contact Us message</h2>
       <p><strong>Name:</strong> ${escapeHtml(msg.name)}<br>
          <strong>Email:</strong> ${escapeHtml(msg.email)}<br>
-         <strong>Phone:</strong> ${escapeHtml(phone)}</p>
+         <strong>Phone:</strong> ${escapeHtml(phone)}<br>
+         <strong>Subject:</strong> ${escapeHtml(topic)}</p>
       <p style="white-space: pre-wrap; background: #f6f6f6; padding: 12px; border-radius: 6px;">${escapeHtml(msg.message)}</p>
     </div>`;
 
@@ -210,7 +301,7 @@ export const sendContactNotificationEmail = async (to, msg) => {
       from: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'noreply@testopy.com',
       to,
       replyTo: msg.email,
-      subject: `Contact Us: ${msg.name}`,
+      subject: msg.subject ? `Contact Us: ${msg.subject} (${msg.name})` : `Contact Us: ${msg.name}`,
       text,
       html,
     });
@@ -237,6 +328,7 @@ export const verifyEmailService = async () => {
 
 export default {
   sendPasswordResetOtpEmail,
+  sendSignupOtpEmail,
   sendConfirmationEmail,
   sendContactNotificationEmail,
   verifyEmailService,

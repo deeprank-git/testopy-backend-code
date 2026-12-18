@@ -82,7 +82,7 @@ All protected routes expect:
 ```
 Authorization: Bearer <jwt_token>
 ```
-Get a token via `POST /api/auth/register` or `POST /api/auth/login`. Roles are `student`, `instructor`, or `admin`. Admin-only routes are protected with `authorize("admin")`.
+Get a token via `POST /api/auth/register/verify-otp` (sign-up) or `POST /api/auth/login`. Roles are `student`, `instructor`, or `admin`. Admin-only routes are protected with `authorize("admin")`.
 
 ---
 
@@ -91,7 +91,9 @@ Get a token via `POST /api/auth/register` or `POST /api/auth/login`. Roles are `
 ### Auth
 | Method & Path | Access | Description |
 |---|---|---|
-| `POST /api/auth/register` | Public | Create an account, returns JWT |
+| `POST /api/auth/register/send-otp` | Public | Check the sign-up form and email a 6-digit code (no account yet) |
+| `POST /api/auth/register/resend-otp` | Public | Email a new code (60s cooldown, max 5) |
+| `POST /api/auth/register/verify-otp` | Public | Check the code, create the account, returns JWT |
 | `POST /api/auth/login` | Public | Login, returns JWT |
 
 ### Categories

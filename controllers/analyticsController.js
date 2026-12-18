@@ -13,6 +13,7 @@ import Question from "../models/Question.js";
 import TestAttempt from "../models/TestAttempt.js";
 import Report from "../models/Report.js";
 import CurrentAffairs from "../models/CurrentAffairs.js";
+import ContactMessage from "../models/ContactMessage.js";
 import { todayUtcMidnight, addUtcDays } from "../utils/dateOnly.js";
 
 export const getAnalyticsOverview = async (req, res) => {
@@ -39,6 +40,7 @@ export const getAnalyticsOverview = async (req, res) => {
       pendingReports,
       totalCurrentAffairs,
       scoreAgg,
+      newMessages,
     ] = await Promise.all([
       User.countDocuments(),
       User.countDocuments({ role: "student" }),
@@ -67,6 +69,7 @@ export const getAnalyticsOverview = async (req, res) => {
           },
         },
       ]),
+      ContactMessage.countDocuments({ status: "new" }),
     ]);
 
     res.status(200).json({
@@ -98,6 +101,7 @@ export const getAnalyticsOverview = async (req, res) => {
         },
         moderation: {
           pendingReports,
+          newMessages,
         },
       },
     });

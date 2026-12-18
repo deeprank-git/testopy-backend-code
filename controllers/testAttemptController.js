@@ -5,6 +5,7 @@ import TestAttempt from "../models/TestAttempt.js";
 import Question from "../models/Question.js";
 import Test from "../models/Test.js";
 import { isSeriesLive } from "../utils/liveContent.js";
+import { CATEGORY_LOGO, withLogoKeepCategoryId } from "../utils/seriesLogo.js";
 
 // ---------- helpers ----------
 
@@ -193,7 +194,7 @@ export const startTest = async (req, res) => {
           resumed: true,
           message:
             attempt.status === "paused"
-              ? "You have a paused attempt for this test — resume it to continue"
+              ? "You have a paused attempt for this test - resume it to continue"
               : "Resuming your in-progress attempt",
           data: { ...attempt.toObject(), remainingSeconds: computeRemainingSeconds(attempt) },
         });
@@ -238,7 +239,7 @@ export const startTest = async (req, res) => {
             resumed: true,
             message:
               attempt.status === "paused"
-                ? "You have a paused attempt for this test — resume it to continue"
+                ? "You have a paused attempt for this test - resume it to continue"
                 : "Resuming your in-progress attempt",
             data: { ...attempt.toObject(), remainingSeconds: computeRemainingSeconds(attempt) },
           });
@@ -701,10 +702,12 @@ export const getMyAttempts = async (req, res) => {
       .populate({
         path: "test",
         select: "title duration totalMarks testSeries paperType",
-        populate: { path: "testSeries", select: "name image" },
+        populate: { path: "testSeries", select: "name image category", populate: CATEGORY_LOGO },
       })
       .sort({ createdAt: -1 })
-      .select("test status score correctCount wrongCount startedAt submittedAt");
+      .select("test status score correctCount wrongCount startedAt submittedAt")
+      .lean();
+    for (const a of attempts) if (a.test?.testSeries) withLogoKeepCategoryId(a.test.testSeries);
 
     res.status(200).json({ success: true, count: attempts.length, data: attempts });
   } catch (error) {

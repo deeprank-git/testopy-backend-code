@@ -48,6 +48,27 @@ export const getCurrentAffairs = async (req, res) => {
     // (the public site renders these lists on the server, inside the page).
     if (req.query.fields === "summary") query = query.select("-content");
 
+    // ?page=N (admin list): paged results with total/page/pages, so every
+    // article stays reachable however many there are. Without it the newest
+    // `limit` (default 50) are returned, as before.
+    if (req.query.page !== undefined) {
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+      const countFilter = req.query.q ? { ...filter, $text: { $search: req.query.q } } : filter;
+      const [items, total] = await Promise.all([
+        query.sort({ date: -1 }).skip((page - 1) * limit).limit(limit),
+        CurrentAffairs.countDocuments(countFilter),
+      ]);
+      return res.status(200).json({
+        success: true,
+        count: items.length,
+        total,
+        page,
+        pages: Math.max(1, Math.ceil(total / limit)),
+        data: items,
+      });
+    }
+
     const items = await query
       .sort({ date: -1 })
       .limit(Number(req.query.limit) || 50);
