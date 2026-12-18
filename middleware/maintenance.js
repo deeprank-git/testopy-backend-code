@@ -2,8 +2,8 @@
 //
 // When admin Settings → Maintenance Mode is on, the API answers 503 to
 // everyone except admins. A few routes stay open so the site can show its
-// maintenance notice (GET /api/settings, /api/health) and admins can sign in
-// (login, refresh, logout).
+// maintenance notice (GET /api/settings, /api/health, and GET /api/content for
+// the notice's admin-edited text) and admins can sign in (login, refresh, logout).
 //
 // The setting is read at most every few seconds per process, not on every
 // request; saving Settings clears the cached value (clearMaintenanceCache).
@@ -27,6 +27,7 @@ const isOn = async () => {
 
 const OPEN = [
   ["GET", "/api/settings"],
+  ["GET", "/api/content"],
   ["GET", "/api/health"],
   ["POST", "/api/auth/login"],
   ["POST", "/api/auth/refresh"],
