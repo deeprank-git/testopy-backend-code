@@ -54,6 +54,8 @@ import analyticsAdminRoutes from "./routes/analyticsAdminRoutes.js";
 import contactRoutes from "./routes/contactRoutes.js";
 import contactAdminRoutes from "./routes/contactAdminRoutes.js";
 import statsRoutes from "./routes/statsRoutes.js";
+import contentRoutes from "./routes/contentRoutes.js";
+import contentAdminRoutes from "./routes/contentAdminRoutes.js";
 
 import { UPLOAD_DIR } from "./middleware/upload.js";
 
@@ -87,6 +89,10 @@ app.use(cors({
   maxAge: 86400
 }));
 
+// CMS sections can be up to 200 KB (utils/contentData.js MAX_TOTAL), above
+// express's 100 KB default. body-parser skips bodies that are already parsed,
+// so the global parser below leaves these alone.
+app.use("/api/admin/content", express.json({ limit: "256kb" }));
 app.use(express.json());
 
 // ✅ Serve uploaded media (images/videos/pdfs) statically
@@ -148,6 +154,10 @@ app.use("/api/admin/reports", reportAdminRoutes);
 // ✅ SITE SETTINGS
 app.use("/api/settings", settingRoutes);
 app.use("/api/admin/settings", settingAdminRoutes);
+
+// ✅ CMS (static site text, admin CMS page)
+app.use("/api/content", contentRoutes);
+app.use("/api/admin/content", contentAdminRoutes);
 
 // ✅ NOTIFICATIONS
 app.use("/api/notifications", notificationRoutes);
