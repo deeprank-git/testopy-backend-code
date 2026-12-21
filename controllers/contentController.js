@@ -74,7 +74,8 @@ export const getContent = async (req, res) => {
     if (keys.length > MAX_KEYS_PER_READ) {
       return res.status(400).json({ success: false, message: `At most ${MAX_KEYS_PER_READ} keys` });
     }
-    const valid = [...new Set(keys.filter(isValidContentKey))];
+    // Email text is read by the mailer and the admin only.
+    const valid = [...new Set(keys.filter((k) => isValidContentKey(k) && !isEmailKey(k)))];
     const entries = await Promise.all(valid.map(async (k) => [k, await getContentData(k)]));
     res.status(200).json({ success: true, data: Object.fromEntries(entries) });
   } catch (error) {

@@ -90,15 +90,20 @@ const withoutFormat = (body) => {
 // ✅ UPDATE (Admin)
 export const updatePage = async (req, res) => {
   try {
-    const updated = await Page.findByIdAndUpdate(
-      req.params.id,
-      {
-        ...withoutFormat(req.body),
-        ...("content" in req.body ? contentFields(req.body.content) : {}),
-        updatedBy: req.user.id,
-      },
-      { new: true, runValidators: true }
-    );
+    // Express 5 leaves req.body undefined when the request has no JSON body.
+    const body = req.body ?? {};
+    const update = { ...withoutFormat(body), updatedBy: req.user.id };
+    if ("content" in body) {
+      const { content, format } = contentFields(body.content);
+      update.content = content;
+      // Non-text content isn't sanitized HTML: drop an earlier "html" mark.
+      if (format) update.format = format;
+      else update.$unset = { format: 1 };
+    }
+    const updated = await Page.findByIdAndUpdate(req.params.id, update, {
+      new: true,
+      runValidators: true,
+    });
 
     if (!updated) {
       return res.status(404).json({ success: false, message: "Page not found" });

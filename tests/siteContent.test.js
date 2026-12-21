@@ -42,6 +42,12 @@ describe("site content", () => {
     expect(pub.body.data["home.hero"]).toEqual({ title: "New title" });
   });
 
+  it("doesn't serve email text publicly (only the admin and the mailer read it)", async () => {
+    await put("email.signupOtp", { data: { subject: "Code" } });
+    const res = await request(app).get("/api/content?keys=email.signupOtp,home.hero");
+    expect(res.body.data).toEqual({ "home.hero": {} });
+  });
+
   it("ignores invalid keys in public reads and caps the count", async () => {
     const res = await request(app).get("/api/content?keys=home.hero,$bad");
     expect(Object.keys(res.body.data)).toEqual(["home.hero"]);

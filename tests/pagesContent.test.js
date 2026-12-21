@@ -76,6 +76,18 @@ describe("page content", () => {
     expect(renamed.body.data.format).toBeUndefined();
   });
 
+  it("accepts an update with no JSON body, and drops the html mark when content stops being text", async () => {
+    const page = await Page.create({ slug: "faq", title: "FAQ", content: "<p>x</p>", format: "html" });
+    const empty = await request(app).patch(`/api/admin/pages/${page._id}`).set("Authorization", auth);
+    expect(empty.status).toBe(200);
+    const res = await request(app)
+      .patch(`/api/admin/pages/${page._id}`)
+      .set("Authorization", auth)
+      .send({ content: { blocks: [] } });
+    expect(res.status).toBe(200);
+    expect((await Page.findById(page._id)).format).toBeUndefined();
+  });
+
   it("leaves non-string content alone", async () => {
     const page = await Page.create({ slug: "blocks", title: "Blocks" });
     const res = await request(app)
