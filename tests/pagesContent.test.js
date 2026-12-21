@@ -51,6 +51,31 @@ describe("page content", () => {
     expect((await Page.findById(page._id)).content).toContain("<h2>Refunds</h2>");
   });
 
+  it('marks pages saved with string content as format "html"; older records have none', async () => {
+    const old = await Page.create({ slug: "privacy-policy", title: "Old", content: "old text" });
+    expect(old.format).toBeUndefined();
+
+    const created = await request(app)
+      .post("/api/admin/pages")
+      .set("Authorization", auth)
+      .send({ slug: "refund-policy", title: "Refund Policy", content: "<p>Hi</p>" });
+    expect(created.body.data.format).toBe("html");
+
+    const updated = await request(app)
+      .patch(`/api/admin/pages/${old._id}`)
+      .set("Authorization", auth)
+      .send({ content: "<p>New</p>" });
+    expect(updated.body.data.format).toBe("html");
+
+    // A title-only change doesn't vouch for old content.
+    const other = await Page.create({ slug: "terms-and-conditions", title: "T", content: "x" });
+    const renamed = await request(app)
+      .patch(`/api/admin/pages/${other._id}`)
+      .set("Authorization", auth)
+      .send({ title: "Terms", format: "html" });
+    expect(renamed.body.data.format).toBeUndefined();
+  });
+
   it("leaves non-string content alone", async () => {
     const page = await Page.create({ slug: "blocks", title: "Blocks" });
     const res = await request(app)

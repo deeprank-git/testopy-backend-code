@@ -8,6 +8,14 @@ import { sanitizeRichText } from "../utils/contentData.js";
 const cleanContent = (content) =>
   typeof content === "string" ? sanitizeRichText(content) : content;
 
+// The content fields to store: cleaned content, and format "html" when it is
+// a string (so the site knows it isn't an older, unsanitized record). Only
+// the server sets format; a client can't mark old content as new.
+const contentFields = (content) => ({
+  content: cleanContent(content),
+  format: typeof content === "string" ? "html" : undefined,
+});
+
 // ✅ GET /api/pages/:slug — public, only published pages
 export const getPageBySlug = async (req, res) => {
   try {
@@ -57,7 +65,7 @@ export const createPage = async (req, res) => {
     const page = await Page.create({
       slug,
       title,
-      content: cleanContent(content),
+      ...contentFields(content),
       status,
       updatedBy: req.user.id,
     });
@@ -72,14 +80,21 @@ export const createPage = async (req, res) => {
   }
 };
 
+// The client's own `format` is ignored (see contentFields).
+const withoutFormat = (body) => {
+  const rest = { ...body };
+  delete rest.format;
+  return rest;
+};
+
 // ✅ UPDATE (Admin)
 export const updatePage = async (req, res) => {
   try {
     const updated = await Page.findByIdAndUpdate(
       req.params.id,
       {
-        ...req.body,
-        ...("content" in req.body ? { content: cleanContent(req.body.content) } : {}),
+        ...withoutFormat(req.body),
+        ...("content" in req.body ? contentFields(req.body.content) : {}),
         updatedBy: req.user.id,
       },
       { new: true, runValidators: true }
