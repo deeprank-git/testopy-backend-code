@@ -6,11 +6,66 @@ import SiteContent from "../models/SiteContent.js";
 import SiteContentRevision, { REVISIONS_KEPT } from "../models/SiteContentRevision.js";
 import { cleanContentData, isValidContentKey } from "../utils/contentData.js";
 import { clearContentCache, getContentData } from "../utils/siteContentStore.js";
+import { EMAIL_SECTIONS, isEmailKey } from "../config/emailContent.js";
+import { mergeEmailText, placeholderErrors } from "../utils/emailContent.js";
+import { EMAIL_BUILDERS } from "../utils/emailTemplates.js";
 
 const MAX_KEYS_PER_READ = 50;
 
 const fail = (res, error, message) =>
   res.status(500).json({ success: false, message, error: error.message });
+
+// ─── Emails (config/emailContent.js) ────────────────────────────────────────
+
+/** Keeps only the email's own slots; returns an error message for bad ones. */
+const checkEmailData = (key, cleaned) => {
+  const def = EMAIL_SECTIONS[key];
+  if (!def) return "Unknown email";
+  cleaned.data = Object.fromEntries(Object.entries(cleaned.data).filter(([k]) => k in def.fields));
+  const bad = placeholderErrors(key, cleaned.data);
+  if (!bad.length) return null;
+  const list = (names) => names.map((n) => `{{${n}}}`).join(", ");
+  return `Unknown placeholder${bad.length > 1 ? "s" : ""}: ${list(bad)}. ${
+    def.placeholders.length ? `You can use ${list(def.placeholders)}.` : "This email has no placeholders."
+  }`;
+};
+
+// Values the admin preview fills in.
+const OTP_SAMPLE = { otp: "123456", minutes: 10 };
+const PREVIEW_SAMPLES = {
+  "email.signupOtp": OTP_SAMPLE,
+  "email.passwordResetOtp": OTP_SAMPLE,
+  "email.confirmation": { confirmationUrl: "https://testopy.com/confirm?token=sample" },
+  "email.contactNotification": {
+    name: "Priya Sharma",
+    email: "priya@example.com",
+    phone: "9876543210",
+    subject: "Account & Login Issues",
+    message: "Hello, I can't log in to my account after changing my password. Please help.",
+  },
+};
+
+// GET /api/admin/content/emails — every email's slots, defaults and placeholders.
+export const listEmailSections = (req, res) => {
+  res.status(200).json({ success: true, data: EMAIL_SECTIONS });
+};
+
+// POST /api/admin/content/emails/:key/preview  { data } — the email as it
+// would be sent with this (unsaved) text and sample values.
+export const previewEmail = (req, res) => {
+  try {
+    const { key } = req.params;
+    if (!EMAIL_SECTIONS[key]) return res.status(404).json({ success: false, message: "Unknown email" });
+    const data = req.body?.data && typeof req.body.data === "object" ? req.body.data : {};
+    const { subject, html } = EMAIL_BUILDERS[key](mergeEmailText(key, data), PREVIEW_SAMPLES[key]);
+    res.status(200).json({
+      success: true,
+      data: { subject, html, unknownPlaceholders: placeholderErrors(key, data) },
+    });
+  } catch (error) {
+    fail(res, error, "Error building the preview");
+  }
+};
 
 // GET /api/content?keys=a,b
 export const getContent = async (req, res) => {
@@ -59,6 +114,10 @@ export const saveContent = async (req, res) => {
     if (!isValidContentKey(key)) return res.status(400).json({ success: false, message: "Invalid section key" });
     const cleaned = cleanContentData(req.body?.data);
     if (!cleaned.ok) return res.status(400).json({ success: false, message: cleaned.message });
+    if (isEmailKey(key)) {
+      const problem = checkEmailData(key, cleaned);
+      if (problem) return res.status(400).json({ success: false, message: problem });
+    }
 
     const existing = await SiteContent.findOne({ key });
     const { expectedUpdatedAt: expected, force } = req.body ?? {};
