@@ -27,6 +27,14 @@ const pageSchema = new mongoose.Schema(
       default: "",
     },
 
+    // "html": the content was saved since page HTML is sanitized on save
+    // (controllers/pageController.js). Older records have none; the site
+    // ignores those for the pages it has built in (privacy, terms).
+    format: {
+      type: String,
+      enum: ["html"],
+    },
+
     status: {
       type: String,
       enum: ["draft", "published"],

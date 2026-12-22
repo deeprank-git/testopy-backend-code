@@ -60,6 +60,20 @@ describe("maintenance mode", () => {
     expect(login.status).toBe(200);
   });
 
+  it("keeps the public CMS text open, so the maintenance page can show its edited text", async () => {
+    await setMaintenance(true);
+    const res = await request(app).get("/api/content?keys=system.maintenance");
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ "system.maintenance": {} });
+    // Saving CMS text is still admin-only, not opened by the exemption.
+    const student = await createUser("student");
+    const put = await request(app)
+      .put("/api/admin/content/system.maintenance")
+      .set("Authorization", bearer(student))
+      .send({ data: {} });
+    expect(put.status).toBe(503);
+  });
+
   it("doesn't let a forged admin token through", async () => {
     await setMaintenance(true);
     const res = await request(app).get("/api/categories").set("Authorization", "Bearer not-a-real-token");

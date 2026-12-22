@@ -1,6 +1,20 @@
 // controllers/pageController.js
 
 import Page from "../models/Page.js";
+import { sanitizeRichText } from "../utils/contentData.js";
+
+// The site renders page content as HTML, so string content is sanitized on
+// every save (the same rules as CMS rich text). Structured content is kept.
+const cleanContent = (content) =>
+  typeof content === "string" ? sanitizeRichText(content) : content;
+
+// The content fields to store: cleaned content, and format "html" when it is
+// a string (so the site knows it isn't an older, unsanitized record). Only
+// the server sets format; a client can't mark old content as new.
+const contentFields = (content) => ({
+  content: cleanContent(content),
+  format: typeof content === "string" ? "html" : undefined,
+});
 
 // ✅ GET /api/pages/:slug — public, only published pages
 export const getPageBySlug = async (req, res) => {
@@ -51,7 +65,7 @@ export const createPage = async (req, res) => {
     const page = await Page.create({
       slug,
       title,
-      content,
+      ...contentFields(content),
       status,
       updatedBy: req.user.id,
     });
@@ -66,14 +80,30 @@ export const createPage = async (req, res) => {
   }
 };
 
+// The client's own `format` is ignored (see contentFields).
+const withoutFormat = (body) => {
+  const rest = { ...body };
+  delete rest.format;
+  return rest;
+};
+
 // ✅ UPDATE (Admin)
 export const updatePage = async (req, res) => {
   try {
-    const updated = await Page.findByIdAndUpdate(
-      req.params.id,
-      { ...req.body, updatedBy: req.user.id },
-      { new: true, runValidators: true }
-    );
+    // Express 5 leaves req.body undefined when the request has no JSON body.
+    const body = req.body ?? {};
+    const update = { ...withoutFormat(body), updatedBy: req.user.id };
+    if ("content" in body) {
+      const { content, format } = contentFields(body.content);
+      update.content = content;
+      // Non-text content isn't sanitized HTML: drop an earlier "html" mark.
+      if (format) update.format = format;
+      else update.$unset = { format: 1 };
+    }
+    const updated = await Page.findByIdAndUpdate(req.params.id, update, {
+      new: true,
+      runValidators: true,
+    });
 
     if (!updated) {
       return res.status(404).json({ success: false, message: "Page not found" });
