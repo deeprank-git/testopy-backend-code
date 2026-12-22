@@ -33,6 +33,15 @@ const settingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    // Site-wide <title>, meta description and share image (admin SEO page). Empty means
+    // the frontend's built-in text applies.
+    seo: {
+      metaTitle: { type: String, default: "", trim: true },
+      metaDescription: { type: String, default: "", trim: true },
+      // Link preview image (og:image): an /uploads/ path or a full URL.
+      ogImage: { type: String, default: "", trim: true },
+    },
   },
   { timestamps: true }
 );

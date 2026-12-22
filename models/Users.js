@@ -40,6 +40,21 @@ const UserSchema = new mongoose.Schema(
       default: "",
     },
 
+    // "" for accounts that never said. Picks the avatar collection and the
+    // default avatar shown when none is chosen (see utils/avatars.js).
+    gender: {
+      type: String,
+      enum: ["", "male", "female", "unspecified"],
+      default: "",
+    },
+
+    // Illustrated avatar id (utils/avatars.js). An uploaded profilePicture,
+    // when set, is shown instead.
+    avatar: {
+      type: String,
+      default: "",
+    },
+
     address: {
       type: String,
       default: "",
@@ -128,6 +143,9 @@ const UserSchema = new mongoose.Schema(
 // Automatically hash password before saving
 UserSchema.pre("save", async function () {
   if (!this.isModified("password")) return;
+  // Sign-up by email code stores the bcrypt hash while the code is pending
+  // and hands it over already hashed (see controllers/signupOtpController.js).
+  if (this.$locals.passwordIsHashed) return;
 
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);

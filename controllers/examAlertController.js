@@ -6,6 +6,7 @@ import Category from "../models/Category.js";
 import { isValidLink, LINK_RULE_MESSAGE } from "../utils/isValidLink.js";
 import { notifyStudents } from "../utils/examAlertNotify.js";
 import { todayUtcMidnight } from "../utils/dateOnly.js";
+import { CATEGORY_LOGO, withLogoKeepCategoryId } from "../utils/seriesLogo.js";
 
 const CATEGORY_FIELDS = { path: "category", select: "name slug" };
 
@@ -119,12 +120,13 @@ export const getExamAlertById = async (req, res) => {
 
     const alert = await ExamAlert.findOne({ _id: req.params.id, isActive: true })
       .populate(CATEGORY_FIELDS)
-      .populate({ path: "testSeries", select: "name image isPublished isActive" })
+      .populate({ path: "testSeries", select: "name image category isPublished isActive", populate: CATEGORY_LOGO })
       .lean();
     if (!alert) return notFound();
 
     const series = alert.testSeries;
     if (series && !(series.isPublished && series.isActive)) alert.testSeries = null;
+    else if (series) withLogoKeepCategoryId(series);
 
     res.status(200).json({ success: true, data: alert });
   } catch (error) {

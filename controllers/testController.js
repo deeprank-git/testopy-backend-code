@@ -3,6 +3,7 @@
 import Test from "../models/Test.js";
 import TestSeries from "../models/TestSeries.js";
 import { liveSeriesIds, isSeriesLive } from "../utils/liveContent.js";
+import { CATEGORY_LOGO, withLogoKeepCategoryId } from "../utils/seriesLogo.js";
 
 // Test.duration has no other source of truth (unlike totalQuestions/totalMarks,
 // which stay in sync with actual Question docs via recalcTestTotals in
@@ -83,8 +84,9 @@ export const getTests = async (req, res) => {
 export const getTestById = async (req, res) => {
   try {
     const test = await Test.findById(req.params.id)
-      .populate("testSeries", "name image")
+      .populate({ path: "testSeries", select: "name image category", populate: CATEGORY_LOGO })
       .lean();
+    if (test?.testSeries) withLogoKeepCategoryId(test.testSeries);
 
     if (!test || (!test.isActive && req.user?.role !== "admin")) {
       return res.status(404).json({

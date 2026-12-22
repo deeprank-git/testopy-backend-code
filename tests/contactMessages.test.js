@@ -28,6 +28,17 @@ describe("POST /api/contact", () => {
     expect(saved).toMatchObject({ ...valid, status: "new" });
   });
 
+  it("stores the optional subject", async () => {
+    const res = await request(app).post("/api/contact").send({ ...valid, subject: "Mock tests" });
+    expect(res.status).toBe(201);
+    expect((await ContactMessage.findOne()).subject).toBe("Mock tests");
+  });
+
+  it("rejects a subject over 200 characters", async () => {
+    const res = await request(app).post("/api/contact").send({ ...valid, subject: "x".repeat(201) });
+    expect(res.status).toBe(400);
+  });
+
   it("accepts a message without a phone number", async () => {
     const { phone, ...rest } = valid;
     const res = await request(app).post("/api/contact").send(rest);
