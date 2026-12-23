@@ -13,6 +13,7 @@ import { sendPasswordResetOtpEmail } from '../utils/emailService.js';
 import { toUploadUrl } from '../middleware/upload.js';
 import { escapeRegex } from '../utils/escapeRegex.js';
 import { isAvatarId, isGender } from '../utils/avatars.js';
+import { validateProfileFields } from '../utils/profileFields.js';
 
 // Mongo duplicate-key error (e.g. email or username already taken) —
 // surfaced as a 400 with the offending field name instead of a generic 500.
@@ -314,7 +315,12 @@ export const updateNotificationPrefs = async (req, res) => {
 
 export const updateMe = async (req, res) => {
     try {
-        const { name, email, mobile, username, address, country, city, password, currentPassword, gender, avatar } = req.body;
+        const { password, currentPassword, gender, avatar } = req.body;
+
+        const { error: fieldError, fields } = validateProfileFields(req.body);
+        if (fieldError) {
+            return res.status(400).json({ success: false, message: fieldError });
+        }
 
         if (gender !== undefined && !isGender(gender)) {
             return res.status(400).json({ success: false, message: "Gender must be male, female or unspecified" });
@@ -328,13 +334,10 @@ export const updateMe = async (req, res) => {
             return res.status(404).json({ success: false, message: "User not found" });
         }
 
-        if (name !== undefined) user.name = name;
-        if (email !== undefined) user.email = email;
-        if (mobile !== undefined) user.mobile = mobile;
-        if (username !== undefined) user.username = username;
-        if (address !== undefined) user.address = address;
-        if (country !== undefined) user.country = country;
-        if (city !== undefined) user.city = city;
+        for (const [key, value] of Object.entries(fields)) user[key] = value;
+        // username is unique (sparse): "" would collide between users, so
+        // removing it unsets the field instead.
+        if (fields.username === "") user.username = undefined;
         if (gender !== undefined) user.gender = gender;
 
         if (password) {
