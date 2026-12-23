@@ -698,6 +698,11 @@ export const getLeaderboard = async (req, res) => {
 // GET MY ATTEMPTS (basic history — used by student dashboard)
 export const getMyAttempts = async (req, res) => {
   try {
+    // Time ran out while the student was away: finish those attempts first,
+    // so the list never offers to "resume" one that can't be resumed.
+    const running = await TestAttempt.find({ user: req.user.id, status: "in-progress" });
+    for (const attempt of running) await autoSubmitIfExpired(attempt);
+
     const attempts = await TestAttempt.find({ user: req.user.id })
       .populate({
         path: "test",
@@ -705,9 +710,18 @@ export const getMyAttempts = async (req, res) => {
         populate: { path: "testSeries", select: "name image category", populate: CATEGORY_LOGO },
       })
       .sort({ createdAt: -1 })
-      .select("test status score correctCount wrongCount startedAt submittedAt")
+      .select("test status score correctCount wrongCount startedAt submittedAt expiresAt pausedAt totalPausedDurationMs")
       .lean();
-    for (const a of attempts) if (a.test?.testSeries) withLogoKeepCategoryId(a.test.testSeries);
+    for (const a of attempts) {
+      if (a.test?.testSeries) withLogoKeepCategoryId(a.test.testSeries);
+      // Unfinished attempts say how long is left (frozen while paused).
+      if (a.status === "in-progress" || a.status === "paused") {
+        a.remainingSeconds = computeRemainingSeconds(a);
+      }
+      delete a.expiresAt;
+      delete a.pausedAt;
+      delete a.totalPausedDurationMs;
+    }
 
     res.status(200).json({ success: true, count: attempts.length, data: attempts });
   } catch (error) {
