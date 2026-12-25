@@ -282,7 +282,7 @@ export const getQuestionByIndex = async (req, res) => {
     }
 
     const questions = await Question.find({ test: attempt.test, isActive: true })
-      .select("-correctAnswer -explanation")
+      .select("-correctAnswer -explanation -explanationImage")
       .sort({ order: 1, createdAt: 1 });
 
     if (index >= questions.length) {
@@ -584,6 +584,7 @@ export const getResult = async (req, res) => {
         options: q.options,
         correctAnswer: q.correctAnswer,
         explanation: q.explanation,
+        explanationImage: q.explanationImage || "",
         selectedOption: ans ? ans.selectedOption : null,
         isCorrect: ans ? ans.isCorrect : false,
         attempted: !!ans,

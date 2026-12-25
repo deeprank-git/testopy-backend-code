@@ -50,6 +50,13 @@ const questionSchema = new mongoose.Schema(
       default: "",
     },
 
+    // Optional picture shown with the explanation. Like `explanation`, never
+    // sent to students before they submit (testAttemptController.js).
+    explanationImage: {
+      type: String,
+      default: "",
+    },
+
     test: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Test",

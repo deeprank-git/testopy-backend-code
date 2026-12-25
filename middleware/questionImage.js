@@ -1,8 +1,9 @@
 // middleware/questionImage.js
 //
-// Optional images on a question: multipart fields `questionImage` and
-// `optionImage0`…`optionImage4` (by option index). Leaves them in
-// req.questionImages = { question: file | undefined, options: { [index]: file } }.
+// Optional images on a question: multipart fields `questionImage`,
+// `explanationImage` and `optionImage0`…`optionImage4` (by option index).
+// Leaves them in req.questionImages =
+//   { image: file | undefined, explanationImage: file | undefined, options: { [index]: file } }.
 // Plain JSON requests (no images) pass straight through.
 
 import fs from "fs";
@@ -14,6 +15,7 @@ const MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_OPTIONS = 5;
 const uploadImages = upload.fields([
   { name: "questionImage", maxCount: 1 },
+  { name: "explanationImage", maxCount: 1 },
   ...Array.from({ length: MAX_OPTIONS }, (_, i) => ({ name: `optionImage${i}`, maxCount: 1 })),
 ]);
 
@@ -34,7 +36,7 @@ export default function questionImage(req, res, next) {
       const isImage = (f) =>
         EXTENSIONS.includes(path.extname(f.originalname).toLowerCase()) && MIME_TYPES.includes(f.mimetype);
       if (!files.every(isImage)) {
-        return reject(res, "Question and option images must be JPG, PNG, WebP or GIF files");
+        return reject(res, "Question, option and explanation images must be JPG, PNG, WebP or GIF files");
       }
     }
     // Multipart fields arrive as strings; Mongoose casts the numbers.
@@ -58,7 +60,11 @@ export default function questionImage(req, res, next) {
       }
       options[i] = file;
     }
-    req.questionImages = { question: req.files?.questionImage?.[0], options };
+    req.questionImages = {
+      image: req.files?.questionImage?.[0],
+      explanationImage: req.files?.explanationImage?.[0],
+      options,
+    };
     next();
   });
 }

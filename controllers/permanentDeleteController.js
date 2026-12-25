@@ -20,7 +20,7 @@ import TestAttempt from "../models/TestAttempt.js";
 import TestSeries from "../models/TestSeries.js";
 import TypingTest from "../models/TypingTest.js";
 import { removeUpload, uploadPathFromUrl } from "../middleware/upload.js";
-import { recalcTestTotals } from "./questionController.js";
+import { imagesOf, recalcTestTotals } from "./questionController.js";
 
 /** A reason the item can't be deleted; sent to the admin as a 409. */
 class InUseError extends Error {}
@@ -40,11 +40,11 @@ async function assertNotAttempted(testIds) {
 // halfway can simply be run again.
 
 async function removeTests(testIds) {
-  const questionIds = await Question.find({ test: { $in: testIds } }).distinct("_id");
-  const images = [
-    ...(await Question.find({ test: { $in: testIds } }).distinct("image")),
-    ...(await Question.find({ test: { $in: testIds } }).distinct("options.image")),
-  ];
+  const questions = await Question.find({ test: { $in: testIds } })
+    .select("image explanationImage options.image")
+    .lean();
+  const questionIds = questions.map((q) => q._id);
+  const images = questions.flatMap(imagesOf);
   await Report.deleteMany({ $or: [{ test: { $in: testIds } }, { question: { $in: questionIds } }] });
   await Question.deleteMany({ test: { $in: testIds } });
   await Test.deleteMany({ _id: { $in: testIds } });
@@ -134,7 +134,7 @@ export const permanentDeleteQuestion = permanentDelete(Question, "Question", asy
   await assertNotAttempted([question.test]);
   await Report.deleteMany({ question: question._id });
   await Question.deleteOne({ _id: question._id });
-  for (const image of [question.image, ...question.options.map((o) => o.image)]) await removeUpload(image);
+  for (const image of imagesOf(question)) await removeUpload(image);
   await recalcTestTotals(question.test);
 });
 

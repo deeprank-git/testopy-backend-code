@@ -226,6 +226,64 @@ describe("option images", () => {
   });
 });
 
+describe("explanation image", () => {
+  const png = { filename: "e.png", contentType: "image/png" };
+  const create = () => createWithImage().attach("explanationImage", PNG, png);
+
+  it("is stored, kept, replaced and removed without touching the question image", async () => {
+    const { _id, image, explanationImage: first } = (await create()).body.data;
+    expect(first).toMatch(/^\/uploads\/question_images\//);
+    expect(first).not.toBe(image);
+
+    const kept = await patch(_id).send({ explanation: "Because", explanationImage: "/uploads/other.png" });
+    expect(kept.body.data).toMatchObject({ explanation: "Because", explanationImage: first, image });
+
+    const second = (await patch(_id).attach("explanationImage", PNG, png)).body.data.explanationImage;
+    expect(second).not.toBe(first);
+    await waitFor(() => !exists(first));
+
+    const removed = await patch(_id).send({ removeExplanationImage: true });
+    expect(removed.body.data).toMatchObject({ explanationImage: "", image });
+    await waitFor(() => !exists(second));
+    expect(exists(image)).toBe(true);
+  });
+
+  it("is copied on duplicate and deleted with the question", async () => {
+    const original = (await create()).body.data;
+    const copy = await request(app).post("/api/admin/questions").set("Authorization", admin).send({
+      test: test._id, section: test.sections[0]._id, questionText: "Copy", options: OPTIONS, correctAnswer: 0,
+      copyExplanationImageFrom: original._id,
+    });
+    expect(copy.body.data.image).toBe("");
+    expect(copy.body.data.explanationImage).not.toBe(original.explanationImage);
+
+    await request(app).delete(`/api/admin/questions/${original._id}/permanent`).set("Authorization", admin);
+    await waitFor(() => !exists(original.explanationImage));
+    expect(exists(copy.body.data.explanationImage)).toBe(true);
+    await request(app).delete(`/api/admin/tests/${test._id}/permanent`).set("Authorization", admin);
+    await waitFor(() => newFiles().length === 0);
+  });
+
+  it("reaches students only with the result, never during the test", async () => {
+    const { explanationImage } = (await create()).body.data;
+    const as = (r) => r.set("Authorization", student);
+    const started = await as(request(app).post("/api/test-attempts/start")).send({ testId: test._id });
+    const id = started.body.data._id;
+    const during = [
+      started,
+      await as(request(app).get(`/api/test-attempts/${id}/question/0`)),
+      await as(request(app).get(`/api/questions?test=${test._id}`)),
+    ];
+    for (const res of during) {
+      expect(res.status).toBeLessThan(300);
+      expect(JSON.stringify(res.body)).not.toContain("explanationImage");
+    }
+    await as(request(app).post("/api/test-attempts/submit")).send({ attemptId: id });
+    const result = await as(request(app).get(`/api/test-attempts/${id}/result`));
+    expect(result.body.data.breakdown[0].explanationImage).toBe(explanationImage);
+  });
+});
+
 it("shows the image to students during the test and in the result", async () => {
   const { image, options } = (
     await createWithImage().attach("optionImage1", PNG, { filename: "o.png", contentType: "image/png" })

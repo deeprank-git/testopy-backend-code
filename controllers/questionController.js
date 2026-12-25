@@ -56,19 +56,30 @@ export const recalcTestTotals = async (testId) => {
   await Test.findByIdAndUpdate(testId, { totalQuestions, totalMarks });
 };
 
+// The question's own two images: the field, and the body flags to clear it on
+// edit and to copy it from another question on create.
+const IMAGE_FIELDS = [
+  { field: "image", removeFlag: "removeImage", copyFlag: "copyImageFrom" },
+  { field: "explanationImage", removeFlag: "removeExplanationImage", copyFlag: "copyExplanationImageFrom" },
+];
+
 // The body minus the image fields. The stored path is only ever set from an
 // upload (middleware/questionImage.js), never taken from the client.
 const withoutImageFields = (body) => {
   const rest = { ...body };
-  delete rest.image;
-  delete rest.removeImage;
-  delete rest.copyImageFrom;
+  for (const f of IMAGE_FIELDS) {
+    delete rest[f.field];
+    delete rest[f.removeFlag];
+    delete rest[f.copyFlag];
+  }
   delete rest.copyOptionImagesFrom;
   return rest;
 };
 
 const optionImagesOf = (question) => (question?.options ?? []).map((o) => o.image).filter(Boolean);
-const imagesOf = (question) => [question.image, ...optionImagesOf(question)].filter(Boolean);
+/** Every image file a question owns. */
+export const imagesOf = (question) =>
+  [...IMAGE_FIELDS.map((f) => question[f.field]), ...optionImagesOf(question)].filter(Boolean);
 
 // The options to store. Each option's image is its uploaded file, else the
 // `image` path sent with it if that is one of `known` (images the question
@@ -87,8 +98,9 @@ const emptyOptionError = (options) => {
   return i === -1 ? null : `Option ${String.fromCharCode(65 + i)} needs text or an image`;
 };
 
-// CREATE — optional images: `questionImage` / `optionImageN` files. When
-// duplicating, `copyImageFrom` (question id) copies that question's image, and
+// CREATE — optional images: `questionImage` / `explanationImage` /
+// `optionImageN` files. When duplicating, `copyImageFrom` and
+// `copyExplanationImageFrom` (question id) copy that question's image, and
 // `copyOptionImagesFrom` copies the option images whose paths are in options.
 export const createQuestion = async (req, res) => {
   let copies = [];
@@ -138,10 +150,8 @@ export const createQuestion = async (req, res) => {
       order = count;
     }
 
-    const { copyImageFrom, copyOptionImagesFrom } = req.body;
-    const upload = req.questionImages?.question;
     const sourceOf = (id) =>
-      id && mongoose.isValidObjectId(id) ? Question.findById(id).select("image options").lean() : null;
+      id && mongoose.isValidObjectId(id) ? Question.findById(id).select("image explanationImage options").lean() : null;
     const copy = async (url) => {
       const copied = await copyUpload(url);
       if (copied) copies.push(copied);
@@ -151,7 +161,7 @@ export const createQuestion = async (req, res) => {
     const options = withOptionImages(
       req.body.options,
       req.questionImages?.options,
-      optionImagesOf(await sourceOf(copyOptionImagesFrom))
+      optionImagesOf(await sourceOf(req.body.copyOptionImagesFrom))
     );
     const emptyOption = emptyOptionError(options);
     if (emptyOption) return res.status(400).json({ success: false, message: emptyOption });
@@ -160,13 +170,18 @@ export const createQuestion = async (req, res) => {
         if (o.image && !req.questionImages?.options?.[i]) o.image = await copy(o.image);
       }
     }
-    const source = upload ? null : await sourceOf(copyImageFrom);
+    const images = {};
+    for (const { field, copyFlag } of IMAGE_FIELDS) {
+      const upload = req.questionImages?.[field];
+      const source = upload ? null : await sourceOf(req.body[copyFlag]);
+      images[field] = upload ? toUploadUrl(upload) : source?.[field] ? await copy(source[field]) : "";
+    }
 
     const question = await Question.create({
       ...withoutImageFields(req.body),
       options,
       order,
-      image: upload ? toUploadUrl(upload) : source?.image ? await copy(source.image) : "",
+      ...images,
     });
     copies = []; // now owned by the question
 
@@ -188,7 +203,8 @@ export const createQuestion = async (req, res) => {
 };
 
 // UPDATE (Admin) — a `questionImage` file replaces the image, removeImage: true
-// clears it (a new file wins); otherwise it stays. When options are sent, each
+// clears it (a new file wins); otherwise it stays. The same goes for
+// `explanationImage` and removeExplanationImage. When options are sent, each
 // keeps the image whose path it carries, or takes its `optionImageN` file.
 export const updateQuestion = async (req, res) => {
   try {
@@ -242,9 +258,11 @@ export const updateQuestion = async (req, res) => {
     }
 
     const changes = withoutImageFields(body);
-    const upload = req.questionImages?.question;
-    if (upload) changes.image = toUploadUrl(upload);
-    else if (String(body.removeImage) === "true") changes.image = "";
+    for (const { field, removeFlag } of IMAGE_FIELDS) {
+      const upload = req.questionImages?.[field];
+      if (upload) changes[field] = toUploadUrl(upload);
+      else if (String(body[removeFlag]) === "true") changes[field] = "";
+    }
     if (changes.options !== undefined) {
       changes.options = withOptionImages(changes.options, req.questionImages?.options, optionImagesOf(current));
       const emptyOption = emptyOptionError(changes.options);
