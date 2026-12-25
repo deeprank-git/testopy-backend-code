@@ -580,6 +580,7 @@ export const getResult = async (req, res) => {
       return {
         questionId: q._id,
         questionText: q.questionText,
+        image: q.image || "",
         options: q.options,
         correctAnswer: q.correctAnswer,
         explanation: q.explanation,

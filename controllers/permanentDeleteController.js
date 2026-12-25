@@ -19,7 +19,7 @@ import Test from "../models/Test.js";
 import TestAttempt from "../models/TestAttempt.js";
 import TestSeries from "../models/TestSeries.js";
 import TypingTest from "../models/TypingTest.js";
-import { uploadPathFromUrl } from "../middleware/upload.js";
+import { removeUpload, uploadPathFromUrl } from "../middleware/upload.js";
 import { recalcTestTotals } from "./questionController.js";
 
 /** A reason the item can't be deleted; sent to the admin as a 409. */
@@ -41,9 +41,11 @@ async function assertNotAttempted(testIds) {
 
 async function removeTests(testIds) {
   const questionIds = await Question.find({ test: { $in: testIds } }).distinct("_id");
+  const images = await Question.find({ test: { $in: testIds }, image: { $nin: ["", null] } }).distinct("image");
   await Report.deleteMany({ $or: [{ test: { $in: testIds } }, { question: { $in: questionIds } }] });
   await Question.deleteMany({ test: { $in: testIds } });
   await Test.deleteMany({ _id: { $in: testIds } });
+  for (const image of images) await removeUpload(image);
 }
 
 async function removeSeries(seriesIds, testIds) {
@@ -129,6 +131,7 @@ export const permanentDeleteQuestion = permanentDelete(Question, "Question", asy
   await assertNotAttempted([question.test]);
   await Report.deleteMany({ question: question._id });
   await Question.deleteOne({ _id: question._id });
+  await removeUpload(question.image);
   await recalcTestTotals(question.test);
 });
 

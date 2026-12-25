@@ -1,8 +1,10 @@
 // controllers/questionController.js
 
 import { parse } from "csv-parse/sync";
+import mongoose from "mongoose";
 import Question from "../models/Question.js";
 import Test from "../models/Test.js";
+import { copyUpload, removeUpload, toUploadUrl } from "../middleware/upload.js";
 
 // Columns the bulk-upload CSV template ships with, and that bulkCreateQuestions
 // expects on the way back in. correctAnswer is 1-based here (matches option1..4)
@@ -54,8 +56,20 @@ export const recalcTestTotals = async (testId) => {
   await Test.findByIdAndUpdate(testId, { totalQuestions, totalMarks });
 };
 
-// CREATE
+// The body minus the image fields. The stored path is only ever set from an
+// upload (middleware/questionImage.js), never taken from the client.
+const withoutImageFields = (body) => {
+  const rest = { ...body };
+  delete rest.image;
+  delete rest.removeImage;
+  delete rest.copyImageFrom;
+  return rest;
+};
+
+// CREATE — optional image: a `questionImage` file, or `copyImageFrom` (the id
+// of the question being duplicated).
 export const createQuestion = async (req, res) => {
+  let copiedImage = "";
   try {
     const { test, section } = req.body;
 
@@ -102,7 +116,18 @@ export const createQuestion = async (req, res) => {
       order = count;
     }
 
-    const question = await Question.create({ ...req.body, order });
+    const { copyImageFrom } = req.body;
+    if (!req.file && copyImageFrom && mongoose.isValidObjectId(copyImageFrom)) {
+      const source = await Question.findById(copyImageFrom).select("image").lean();
+      if (source?.image) copiedImage = await copyUpload(source.image);
+    }
+
+    const question = await Question.create({
+      ...withoutImageFields(req.body),
+      order,
+      image: req.file ? toUploadUrl(req.file) : copiedImage,
+    });
+    copiedImage = ""; // now owned by the question
 
     await recalcTestTotals(test);
 
@@ -112,6 +137,7 @@ export const createQuestion = async (req, res) => {
       data: question,
     });
   } catch (error) {
+    if (copiedImage) await removeUpload(copiedImage);
     res.status(500).json({
       success: false,
       message: "Error creating question",
@@ -120,9 +146,11 @@ export const createQuestion = async (req, res) => {
   }
 };
 
-// UPDATE (Admin)
+// UPDATE (Admin) — a `questionImage` file replaces the image, removeImage: true
+// clears it (a new file wins); otherwise it stays.
 export const updateQuestion = async (req, res) => {
   try {
+    const body = req.body ?? {};
     const current = await Question.findById(req.params.id);
     if (!current) {
       return res.status(404).json({
@@ -133,9 +161,9 @@ export const updateQuestion = async (req, res) => {
 
     // Re-validate the target test/section when the edit moves the question or
     // reactivates it, the same way createQuestion does.
-    const targetTest = String(req.body.test ?? current.test);
-    const targetSection = String(req.body.section ?? current.section);
-    const willBeActive = req.body.isActive ?? current.isActive;
+    const targetTest = String(body.test ?? current.test);
+    const targetSection = String(body.section ?? current.section);
+    const willBeActive = body.isActive ?? current.isActive;
     const moved = targetTest !== String(current.test) || targetSection !== String(current.section);
     const reactivated = willBeActive && !current.isActive;
 
@@ -171,10 +199,15 @@ export const updateQuestion = async (req, res) => {
       }
     }
 
-    const updated = await Question.findByIdAndUpdate(req.params.id, req.body, {
+    const changes = withoutImageFields(body);
+    if (req.file) changes.image = toUploadUrl(req.file);
+    else if (String(body.removeImage) === "true") changes.image = "";
+
+    const updated = await Question.findByIdAndUpdate(req.params.id, changes, {
       new: true,
       runValidators: true,
     });
+    if (changes.image !== undefined && current.image) await removeUpload(current.image);
 
     await recalcTestTotals(updated.test);
     if (String(updated.test) !== String(current.test)) {

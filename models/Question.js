@@ -16,6 +16,13 @@ const questionSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Optional picture shown under the text: "" or our own "/uploads/…" path.
+    // Each question owns its file (duplicating copies it).
+    image: {
+      type: String,
+      default: "",
+    },
+
     options: {
       type: [optionSchema],
       validate: [arr => arr.length === 4 || arr.length === 5, "Must have 4 or 5 options"],
