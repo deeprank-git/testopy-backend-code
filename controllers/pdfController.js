@@ -52,13 +52,16 @@ const uniqueSlug = async (source, excludeId) => {
 const toPositiveInt = (v, fallback) => Math.max(1, parseInt(v, 10) || fallback);
 
 // Shared query -> Mongo filter. `admin` lets drafts through (and supports
-// ?status). `facetsOnly` stops after the search term, so facet counts don't
+// ?status; archived PDFs only show with status=archived). `facetsOnly` stops after the search term, so facet counts don't
 // shrink as the visitor narrows the other filters.
 export const buildPdfFilter = (query, { admin = false, facetsOnly = false } = {}) => {
   const filter = {};
   if (!admin) filter.isActive = true;
-  else if (query.status === "published") filter.isActive = true;
-  else if (query.status === "draft") filter.isActive = false;
+  else {
+    filter.isArchived = query.status === "archived" ? true : { $ne: true };
+    if (query.status === "published") filter.isActive = true;
+    else if (query.status === "draft") filter.isActive = false;
+  }
 
   if (query.q && String(query.q).trim()) {
     const rx = new RegExp(escapeRegex(String(query.q).trim()), "i");
@@ -145,7 +148,7 @@ const parseBody = (body) => {
       out.tags = String(body.tags).split(",").map((t) => t.trim()).filter(Boolean);
     }
   }
-  for (const k of ["isFeatured", "isActive"]) {
+  for (const k of ["isFeatured", "isActive", "isArchived"]) {
     if (body[k] !== undefined) out[k] = body[k] === "true" || body[k] === true;
   }
   return out;
@@ -262,6 +265,9 @@ export const adminUpdatePdf = async (req, res) => {
     const thumb = req.files?.pdfThumbnail?.[0];
 
     Object.assign(doc, body);
+    // Archiving unpublishes, and an archived PDF can't be published. Restoring
+    // ({ isArchived: false }) therefore leaves a draft.
+    if (doc.isArchived) doc.isActive = false;
     if (req.body.slug !== undefined && req.body.slug !== doc.slug) {
       doc.slug = await uniqueSlug(req.body.slug || doc.title, doc._id);
     }
@@ -280,6 +286,7 @@ export const adminUpdatePdf = async (req, res) => {
   }
 };
 
+// Permanent: removes the files too. To archive, PATCH { isArchived: true }.
 export const adminDeletePdf = async (req, res) => {
   try {
     const doc = await Pdf.findByIdAndDelete(req.params.id);

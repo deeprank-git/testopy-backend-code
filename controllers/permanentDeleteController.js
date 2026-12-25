@@ -98,7 +98,7 @@ export const permanentDeleteCategory = permanentDelete(Category, "Category", asy
   const pdfs = await Pdf.countDocuments({ category: category._id });
   if (pdfs) {
     throw new InUseError(
-      `Can't delete: ${pdfs} study material ${pdfs === 1 ? "PDF uses" : "PDFs use"} this category. Move or delete ${pdfs === 1 ? "it" : "them"} first.`
+      `Can't delete: ${pdfs} study material ${pdfs === 1 ? "PDF uses" : "PDFs use"} this category (archived ones count too). Move or delete ${pdfs === 1 ? "it" : "them"} first.`
     );
   }
 

@@ -29,7 +29,10 @@ const pdfSchema = new mongoose.Schema(
     thumbnail: { type: String, default: "" },
     tags: { type: [String], default: [] },
     isFeatured: { type: Boolean, default: false },
+    // Published. Every public query filters on this alone.
     isActive: { type: Boolean, default: true },
+    // Archived PDFs are always unpublished too (see adminUpdatePdf).
+    isArchived: { type: Boolean, default: false },
     views: { type: Number, default: 0 },
     downloads: { type: Number, default: 0 },
     uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
