@@ -41,7 +41,10 @@ async function assertNotAttempted(testIds) {
 
 async function removeTests(testIds) {
   const questionIds = await Question.find({ test: { $in: testIds } }).distinct("_id");
-  const images = await Question.find({ test: { $in: testIds }, image: { $nin: ["", null] } }).distinct("image");
+  const images = [
+    ...(await Question.find({ test: { $in: testIds } }).distinct("image")),
+    ...(await Question.find({ test: { $in: testIds } }).distinct("options.image")),
+  ];
   await Report.deleteMany({ $or: [{ test: { $in: testIds } }, { question: { $in: questionIds } }] });
   await Question.deleteMany({ test: { $in: testIds } });
   await Test.deleteMany({ _id: { $in: testIds } });
@@ -131,7 +134,7 @@ export const permanentDeleteQuestion = permanentDelete(Question, "Question", asy
   await assertNotAttempted([question.test]);
   await Report.deleteMany({ question: question._id });
   await Question.deleteOne({ _id: question._id });
-  await removeUpload(question.image);
+  for (const image of [question.image, ...question.options.map((o) => o.image)]) await removeUpload(image);
   await recalcTestTotals(question.test);
 });
 

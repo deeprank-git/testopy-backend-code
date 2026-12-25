@@ -63,13 +63,35 @@ const withoutImageFields = (body) => {
   delete rest.image;
   delete rest.removeImage;
   delete rest.copyImageFrom;
+  delete rest.copyOptionImagesFrom;
   return rest;
 };
 
-// CREATE — optional image: a `questionImage` file, or `copyImageFrom` (the id
-// of the question being duplicated).
+const optionImagesOf = (question) => (question?.options ?? []).map((o) => o.image).filter(Boolean);
+const imagesOf = (question) => [question.image, ...optionImagesOf(question)].filter(Boolean);
+
+// The options to store. Each option's image is its uploaded file, else the
+// `image` path sent with it if that is one of `known` (images the question
+// already has, or those of the question being duplicated), else none.
+const withOptionImages = (options, files, known) => {
+  if (!Array.isArray(options)) return options;
+  return options.map((o, i) => ({
+    ...o,
+    image: files?.[i] ? toUploadUrl(files[i]) : known.includes(o?.image) ? o.image : "",
+  }));
+};
+
+const emptyOptionError = (options) => {
+  if (!Array.isArray(options)) return null;
+  const i = options.findIndex((o) => !String(o.text ?? "").trim() && !o.image);
+  return i === -1 ? null : `Option ${String.fromCharCode(65 + i)} needs text or an image`;
+};
+
+// CREATE — optional images: `questionImage` / `optionImageN` files. When
+// duplicating, `copyImageFrom` (question id) copies that question's image, and
+// `copyOptionImagesFrom` copies the option images whose paths are in options.
 export const createQuestion = async (req, res) => {
-  let copiedImage = "";
+  let copies = [];
   try {
     const { test, section } = req.body;
 
@@ -116,18 +138,37 @@ export const createQuestion = async (req, res) => {
       order = count;
     }
 
-    const { copyImageFrom } = req.body;
-    if (!req.file && copyImageFrom && mongoose.isValidObjectId(copyImageFrom)) {
-      const source = await Question.findById(copyImageFrom).select("image").lean();
-      if (source?.image) copiedImage = await copyUpload(source.image);
+    const { copyImageFrom, copyOptionImagesFrom } = req.body;
+    const upload = req.questionImages?.question;
+    const sourceOf = (id) =>
+      id && mongoose.isValidObjectId(id) ? Question.findById(id).select("image options").lean() : null;
+    const copy = async (url) => {
+      const copied = await copyUpload(url);
+      if (copied) copies.push(copied);
+      return copied;
+    };
+
+    const options = withOptionImages(
+      req.body.options,
+      req.questionImages?.options,
+      optionImagesOf(await sourceOf(copyOptionImagesFrom))
+    );
+    const emptyOption = emptyOptionError(options);
+    if (emptyOption) return res.status(400).json({ success: false, message: emptyOption });
+    if (Array.isArray(options)) {
+      for (const [i, o] of options.entries()) {
+        if (o.image && !req.questionImages?.options?.[i]) o.image = await copy(o.image);
+      }
     }
+    const source = upload ? null : await sourceOf(copyImageFrom);
 
     const question = await Question.create({
       ...withoutImageFields(req.body),
+      options,
       order,
-      image: req.file ? toUploadUrl(req.file) : copiedImage,
+      image: upload ? toUploadUrl(upload) : source?.image ? await copy(source.image) : "",
     });
-    copiedImage = ""; // now owned by the question
+    copies = []; // now owned by the question
 
     await recalcTestTotals(test);
 
@@ -137,7 +178,7 @@ export const createQuestion = async (req, res) => {
       data: question,
     });
   } catch (error) {
-    if (copiedImage) await removeUpload(copiedImage);
+    for (const url of copies) await removeUpload(url);
     res.status(500).json({
       success: false,
       message: "Error creating question",
@@ -147,7 +188,8 @@ export const createQuestion = async (req, res) => {
 };
 
 // UPDATE (Admin) — a `questionImage` file replaces the image, removeImage: true
-// clears it (a new file wins); otherwise it stays.
+// clears it (a new file wins); otherwise it stays. When options are sent, each
+// keeps the image whose path it carries, or takes its `optionImageN` file.
 export const updateQuestion = async (req, res) => {
   try {
     const body = req.body ?? {};
@@ -200,14 +242,21 @@ export const updateQuestion = async (req, res) => {
     }
 
     const changes = withoutImageFields(body);
-    if (req.file) changes.image = toUploadUrl(req.file);
+    const upload = req.questionImages?.question;
+    if (upload) changes.image = toUploadUrl(upload);
     else if (String(body.removeImage) === "true") changes.image = "";
+    if (changes.options !== undefined) {
+      changes.options = withOptionImages(changes.options, req.questionImages?.options, optionImagesOf(current));
+      const emptyOption = emptyOptionError(changes.options);
+      if (emptyOption) return res.status(400).json({ success: false, message: emptyOption });
+    }
 
     const updated = await Question.findByIdAndUpdate(req.params.id, changes, {
       new: true,
       runValidators: true,
     });
-    if (changes.image !== undefined && current.image) await removeUpload(current.image);
+    const kept = new Set(imagesOf(updated));
+    for (const url of imagesOf(current)) if (!kept.has(url)) await removeUpload(url);
 
     await recalcTestTotals(updated.test);
     if (String(updated.test) !== String(current.test)) {

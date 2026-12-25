@@ -32,6 +32,11 @@ const SUBFOLDER_BY_FIELDNAME = {
   pdfThumbnail: "pdf_thumbnails",
   typingThumbnail: "typing_thumbnails",
   questionImage: "question_images",
+  optionImage0: "question_images",
+  optionImage1: "question_images",
+  optionImage2: "question_images",
+  optionImage3: "question_images",
+  optionImage4: "question_images",
 };
 
 const storage = multer.diskStorage({

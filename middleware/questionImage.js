@@ -1,7 +1,9 @@
 // middleware/questionImage.js
 //
-// Optional image on a question: multipart field `questionImage`. Plain JSON
-// requests (no image) pass straight through.
+// Optional images on a question: multipart fields `questionImage` and
+// `optionImage0`…`optionImage4` (by option index). Leaves them in
+// req.questionImages = { question: file | undefined, options: { [index]: file } }.
+// Plain JSON requests (no images) pass straight through.
 
 import fs from "fs";
 import path from "path";
@@ -9,24 +11,30 @@ import upload from "./upload.js";
 
 const EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
 const MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-const uploadOne = upload.single("questionImage");
+const MAX_OPTIONS = 5;
+const uploadImages = upload.fields([
+  { name: "questionImage", maxCount: 1 },
+  ...Array.from({ length: MAX_OPTIONS }, (_, i) => ({ name: `optionImage${i}`, maxCount: 1 })),
+]);
 
 const reject = (res, message) => res.status(400).json({ success: false, message });
 
 export default function questionImage(req, res, next) {
-  uploadOne(req, res, (err) => {
+  uploadImages(req, res, (err) => {
     if (err) {
       return reject(res, err.code === "LIMIT_FILE_SIZE" ? "Image too large (max 20 MB)" : err.message);
     }
-    if (req.file) {
-      const { path: file, originalname, mimetype } = req.file;
-      // Whatever made the request fail, the question doesn't use this file.
+    const files = Object.values(req.files ?? {}).flat();
+    if (files.length) {
+      // Whatever made the request fail, the question doesn't use these files.
       res.on("finish", () => {
-        if (res.statusCode >= 400) fs.unlink(file, () => {});
+        if (res.statusCode >= 400) for (const f of files) fs.unlink(f.path, () => {});
       });
       // Files are served by extension, so both must be an image type.
-      if (!EXTENSIONS.includes(path.extname(originalname).toLowerCase()) || !MIME_TYPES.includes(mimetype)) {
-        return reject(res, "The question image must be a JPG, PNG, WebP or GIF file");
+      const isImage = (f) =>
+        EXTENSIONS.includes(path.extname(f.originalname).toLowerCase()) && MIME_TYPES.includes(f.mimetype);
+      if (!files.every(isImage)) {
+        return reject(res, "Question and option images must be JPG, PNG, WebP or GIF files");
       }
     }
     // Multipart fields arrive as strings; Mongoose casts the numbers.
@@ -40,6 +48,17 @@ export default function questionImage(req, res, next) {
       }
       if (req.body.isActive !== undefined) req.body.isActive = req.body.isActive === "true";
     }
+
+    const options = {};
+    for (let i = 0; i < MAX_OPTIONS; i++) {
+      const file = req.files?.[`optionImage${i}`]?.[0];
+      if (!file) continue;
+      if (!Array.isArray(req.body.options) || i >= req.body.options.length) {
+        return reject(res, `optionImage${i} has no matching entry in options`);
+      }
+      options[i] = file;
+    }
+    req.questionImages = { question: req.files?.questionImage?.[0], options };
     next();
   });
 }
