@@ -168,10 +168,16 @@ export async function importPlan(plan, { update = false } = {}) {
   }
 
   // ── Series (~1,600 — diff in memory, write in one bulk) ──
-  const series = await TestSeries.find().select("name slug category testbookId").lean();
+  const series = await TestSeries.find().select("name slug category testbookId order").lean();
   const serByTb = new Map(series.filter((s) => s.testbookId).map((s) => [s.testbookId, s]));
   const serBySlug = new Map(series.map((s) => [s.slug, s]));
   const ops = [];
+  // New series go to the end of their category, like ones created by an admin.
+  const lastOrder = new Map();
+  for (const s of series) {
+    const key = String(s.category);
+    lastOrder.set(key, Math.max(lastOrder.get(key) ?? 0, s.order ?? 0));
+  }
 
   for (const entry of plan) {
     const categoryId = categoryIdFor.get(entry.testbookId);
@@ -179,11 +185,13 @@ export async function importPlan(plan, { update = false } = {}) {
       const existing = serByTb.get(exam.testbookId) ?? serBySlug.get(exam.slug);
 
       if (!existing) {
+        const order = (lastOrder.get(String(categoryId)) ?? -1) + 1;
+        lastOrder.set(String(categoryId), order);
         ops.push({
           updateOne: {
             filter: { slug: exam.slug },
             update: {
-              $setOnInsert: { name: exam.name, slug: exam.slug, category: categoryId, testbookId: exam.testbookId },
+              $setOnInsert: { name: exam.name, slug: exam.slug, category: categoryId, testbookId: exam.testbookId, order },
             },
             upsert: true,
           },

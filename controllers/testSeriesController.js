@@ -7,6 +7,7 @@ import { toUploadUrl } from "../middleware/upload.js";
 // importantDates entries: exact { from, to }, free { text }, or both — see utils/importantDates.js.
 import { parseImportantDatesField } from "../utils/importantDates.js";
 import { parseExamDetailsField } from "../utils/examDetails.js";
+import { nextOrder, reorderHandler } from "../utils/displayOrder.js";
 import { withLogo, withLogoLookup } from "../utils/seriesLogo.js";
 
 // The body minus the JSON-string fields, which applyJsonFields parses separately.
@@ -54,7 +55,9 @@ export const getTestSeries = async (req, res) => {
       filter.category = req.query.category;
     }
 
-    const query = TestSeries.find(filter).populate("category", "name slug image").sort({ createdAt: -1 });
+    const query = TestSeries.find(filter)
+      .populate("category", "name slug image")
+      .sort({ order: 1, createdAt: -1 });
     // examDetails can be long and only the exam page (GET /:id) shows it, so
     // student lists leave it out. Admins keep it: the edit drawer opens from
     // the list, and saving without it would wipe the sections.
@@ -123,6 +126,9 @@ export const createTestSeries = async (req, res) => {
     if (req.files?.notificationPdf?.[0]) {
       payload.notificationPdf = toUploadUrl(req.files.notificationPdf[0]);
     }
+
+    // New series go to the end of their category.
+    if (payload.category) payload.order = await nextOrder(TestSeries, { category: payload.category });
 
     const series = await TestSeries.create(payload);
 
@@ -206,6 +212,12 @@ export const updateTestSeries = async (req, res) => {
     });
   }
 };
+
+// ✅ REORDER the series of a category — see utils/displayOrder.js.
+export const reorderTestSeries = reorderHandler(TestSeries, {
+  singular: "test series",
+  plural: "test series",
+});
 
 // ✅ DELETE (soft)
 export const deleteTestSeries = async (req, res) => {

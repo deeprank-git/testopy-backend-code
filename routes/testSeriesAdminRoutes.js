@@ -8,6 +8,7 @@ import {
   createTestSeries,
   updateTestSeries,
   deleteTestSeries,
+  reorderTestSeries,
 } from "../controllers/testSeriesController.js";
 
 const router = express.Router();
@@ -28,6 +29,8 @@ const assignUploadEntityId = (req, res, next) => {
 };
 
 router.post("/", assignUploadEntityId, uploadFields, createTestSeries);
+// Must precede "/:id" so "reorder" is not captured as an id.
+router.patch("/reorder", reorderTestSeries);
 router.patch("/:id", uploadFields, updateTestSeries);
 router.delete("/:id", deleteTestSeries);
 

@@ -3,6 +3,7 @@
 import Test from "../models/Test.js";
 import TestSeries from "../models/TestSeries.js";
 import { liveSeriesIds, isSeriesLive } from "../utils/liveContent.js";
+import { nextOrder, reorderHandler } from "../utils/displayOrder.js";
 import { CATEGORY_LOGO, withLogoKeepCategoryId } from "../utils/seriesLogo.js";
 
 // Test.duration has no other source of truth (unlike totalQuestions/totalMarks,
@@ -61,9 +62,10 @@ export const getTests = async (req, res) => {
 
     const tests = await Test.find(filter)
       .select(
-        "title description duration totalQuestions totalMarks isPublished isPaid isActive sections testSeries paperType examDate attemptsCount"
+        "title description duration totalQuestions totalMarks isPublished isPaid isActive sections testSeries paperType examDate attemptsCount order createdAt"
       )
-      .sort({ createdAt: -1 })
+      .sort({ order: 1, title: 1 })
+      .collation({ locale: "en", numericOrdering: true }) // "Mock 2" before "Mock 10"
       .lean();
 
     res.status(200).json({
@@ -125,6 +127,9 @@ export const createTest = async (req, res) => {
       payload.sections = sections;
       payload.duration = computeDuration(sections);
     }
+
+    // New tests go to the end of their series.
+    if (payload.testSeries) payload.order = await nextOrder(Test, { testSeries: payload.testSeries });
 
     const test = await Test.create(payload);
 
@@ -195,6 +200,9 @@ export const updateTest = async (req, res) => {
     });
   }
 };
+
+// ✅ REORDER the tests of a series — see utils/displayOrder.js.
+export const reorderTests = reorderHandler(Test, { singular: "test", plural: "tests" });
 
 // ✅ DELETE (soft)
 export const deleteTest = async (req, res) => {

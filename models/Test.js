@@ -96,6 +96,13 @@ const testSchema = new mongoose.Schema(
       default: false,
     },
 
+    // Display sequence within its test series (ascending), set by drag-reorder in
+    // the admin Exams pages. Ties (e.g. older docs all at 0) fall back to title.
+    order: {
+      type: Number,
+      default: 0,
+    },
+
     // Optional abuse guards on the pause/resume feature (see
     // testAttemptController.js pauseAttempt). `null` (the default) means
     // unlimited — existing tests are unaffected until an admin opts in by

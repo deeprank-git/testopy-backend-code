@@ -73,6 +73,13 @@ const testSeriesSchema = new mongoose.Schema(
       default: false,
     },
 
+    // Display sequence within its category (ascending), set by drag-reorder in
+    // the admin Exams pages. Ties (e.g. older docs all at 0) fall back to newest first.
+    order: {
+      type: Number,
+      default: 0,
+    },
+
     price: {
       type: Number,
       default: 0,
