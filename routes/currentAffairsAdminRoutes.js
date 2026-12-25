@@ -9,6 +9,7 @@ import {
   updateCurrentAffairs,
   deleteCurrentAffairs,
 } from "../controllers/currentAffairsController.js";
+import { permanentDeleteCurrentAffairs } from "../controllers/permanentDeleteController.js";
 
 const router = express.Router();
 
@@ -18,6 +19,7 @@ const uploadImage = upload.single("currentAffairsImage");
 
 router.post("/", uploadImage, createCurrentAffairs);
 router.patch("/:id", uploadImage, updateCurrentAffairs);
-router.delete("/:id", deleteCurrentAffairs);
+router.delete("/:id", deleteCurrentAffairs); // archives
+router.delete("/:id/permanent", permanentDeleteCurrentAffairs);
 
 export default router;

@@ -1,7 +1,7 @@
 // controllers/permanentDeleteController.js
 //
 // DELETE /api/admin/<type>/:id/permanent — really removes a category, test
-// series, test, question or exam alert, with everything inside it. (Plain
+// series, test, question, exam alert or current affairs article, with everything inside it. (Plain
 // DELETE /:id only archives.)
 //
 // Student results are never lost: if any test involved has been attempted,
@@ -10,6 +10,7 @@
 import fs from "fs";
 import mongoose from "mongoose";
 import Category from "../models/Category.js";
+import CurrentAffairs from "../models/CurrentAffairs.js";
 import ExamAlert from "../models/ExamAlert.js";
 import Pdf from "../models/Pdf.js";
 import Question from "../models/Question.js";
@@ -52,13 +53,14 @@ async function removeSeries(seriesIds, testIds) {
   await TestSeries.deleteMany({ _id: { $in: seriesIds } });
 }
 
-/** Deletes uploaded files, except any that a remaining category or series still uses. */
+/** Deletes uploaded files, except any that a remaining category, series or article still uses. */
 async function removeUploads(urls) {
   for (const url of new Set(urls.filter(Boolean))) {
     const file = uploadPathFromUrl(url);
     if (!file) continue;
     const used =
       (await Category.exists({ image: url })) ||
+      (await CurrentAffairs.exists({ image: url })) ||
       (await TestSeries.exists({ $or: [{ image: url }, { notificationPdf: url }] }));
     if (!used) await fs.promises.unlink(file).catch(() => {});
   }
@@ -128,6 +130,12 @@ export const permanentDeleteQuestion = permanentDelete(Question, "Question", asy
   await Report.deleteMany({ question: question._id });
   await Question.deleteOne({ _id: question._id });
   await recalcTestTotals(question.test);
+});
+
+export const permanentDeleteCurrentAffairs = permanentDelete(CurrentAffairs, "Article", async (article) => {
+  await CurrentAffairs.deleteOne({ _id: article._id });
+  // Scraped articles link to images on other sites; only our uploads are files.
+  if (article.image?.startsWith("/uploads/")) await removeUploads([article.image]);
 });
 
 export const permanentDeleteExamAlert = permanentDelete(
