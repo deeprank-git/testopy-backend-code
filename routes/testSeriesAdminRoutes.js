@@ -10,6 +10,7 @@ import {
   deleteTestSeries,
   reorderTestSeries,
 } from "../controllers/testSeriesController.js";
+import { permanentDeleteTestSeries } from "../controllers/permanentDeleteController.js";
 
 const router = express.Router();
 
@@ -32,6 +33,7 @@ router.post("/", assignUploadEntityId, uploadFields, createTestSeries);
 // Must precede "/:id" so "reorder" is not captured as an id.
 router.patch("/reorder", reorderTestSeries);
 router.patch("/:id", uploadFields, updateTestSeries);
-router.delete("/:id", deleteTestSeries);
+router.delete("/:id", deleteTestSeries); // archives
+router.delete("/:id/permanent", permanentDeleteTestSeries);
 
 export default router;

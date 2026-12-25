@@ -207,7 +207,7 @@ const notFound = (res) => res.status(404).json({ success: false, message: "Exam 
 // ✅ GET /api/admin/exam-alerts — everything, including archived
 export const getAllExamAlertsAdmin = async (req, res) => {
   try {
-    const alerts = await ExamAlert.find().populate(CATEGORY_FIELDS).sort({ date: -1 });
+    const alerts = await ExamAlert.find({ isDeleted: { $ne: true } }).populate(CATEGORY_FIELDS).sort({ date: -1 });
     res.status(200).json({ success: true, count: alerts.length, data: alerts });
   } catch (error) {
     serverError(res, "Error fetching exam alerts", error);
@@ -245,7 +245,7 @@ export const updateExamAlert = async (req, res) => {
 
     // An admin edit makes the alert theirs: syncExamAlerts stops updating it.
     const changes = { ...pickEditable(req.body), autoSync: false };
-    const alert = await ExamAlert.findByIdAndUpdate(req.params.id, changes, {
+    const alert = await ExamAlert.findOneAndUpdate({ _id: req.params.id, isDeleted: { $ne: true } }, changes, {
       returnDocument: "after",
       runValidators: true,
     }).populate(CATEGORY_FIELDS);
@@ -267,8 +267,8 @@ export const deleteExamAlert = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
 
-    const alert = await ExamAlert.findByIdAndUpdate(
-      req.params.id,
+    const alert = await ExamAlert.findOneAndUpdate(
+      { _id: req.params.id, isDeleted: { $ne: true } },
       { isActive: false, autoSync: false }, // stays archived: the sync won't revive it
       { returnDocument: "after" }
     );

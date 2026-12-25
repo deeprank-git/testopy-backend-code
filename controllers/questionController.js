@@ -41,7 +41,7 @@ const CSV_EXAMPLE_ROW = [
 // 🔁 Recalculate a Test's totalQuestions & totalMarks from its active questions.
 // Called after any question create/update/delete so Test stays in sync,
 // per docs: "totalMarks, totalQuestions -- Auto-calculated when questions are added"
-const recalcTestTotals = async (testId) => {
+export const recalcTestTotals = async (testId) => {
   if (!testId) return;
 
   const questions = await Question.find({ test: testId, isActive: true }).select(

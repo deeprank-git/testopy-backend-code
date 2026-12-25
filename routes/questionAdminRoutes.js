@@ -13,6 +13,7 @@ import {
   bulkCreateQuestions,
   downloadBulkTemplate,
 } from "../controllers/questionController.js";
+import { permanentDeleteQuestion } from "../controllers/permanentDeleteController.js";
 
 const router = express.Router();
 
@@ -23,6 +24,7 @@ router.post("/bulk", uploadCsv.single("file"), bulkCreateQuestions);
 router.post("/", createQuestion);
 router.get("/", getQuestionsAdmin);
 router.patch("/:id", updateQuestion);
-router.delete("/:id", deleteQuestion);
+router.delete("/:id", deleteQuestion); // archives
+router.delete("/:id/permanent", permanentDeleteQuestion);
 
 export default router;

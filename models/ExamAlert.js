@@ -31,6 +31,9 @@ const examAlertSchema = new mongoose.Schema(
     // true while the sync keeps the alert in line with the exam. Editing or
     // archiving it in the admin panel turns this off, so the admin's version stays.
     autoSync: { type: Boolean, default: false },
+    // Permanently deleted by an admin. The record only remains so the sync
+    // doesn't create the alert again; no list or endpoint shows it.
+    isDeleted: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
