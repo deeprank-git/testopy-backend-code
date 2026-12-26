@@ -2,10 +2,16 @@
 
 import mongoose from "mongoose";
 
+// An option has text, an image, or both.
 const optionSchema = new mongoose.Schema({
   text: {
     type: String,
-    required: true,
+    default: "",
+  },
+  // "" or our own "/uploads/…" path, owned by this question like `image` below.
+  image: {
+    type: String,
+    default: "",
   },
 });
 
@@ -16,9 +22,22 @@ const questionSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Optional picture shown under the text: "" or our own "/uploads/…" path.
+    // Each question owns its file (duplicating copies it).
+    image: {
+      type: String,
+      default: "",
+    },
+
     options: {
       type: [optionSchema],
-      validate: [arr => arr.length === 4 || arr.length === 5, "Must have 4 or 5 options"],
+      validate: [
+        { validator: (arr) => arr.length === 4 || arr.length === 5, message: "Must have 4 or 5 options" },
+        {
+          validator: (arr) => arr.every((o) => o.text?.trim() || o.image),
+          message: "Every option needs text or an image",
+        },
+      ],
     },
 
     correctAnswer: {
@@ -27,6 +46,13 @@ const questionSchema = new mongoose.Schema(
     },
 
     explanation: {
+      type: String,
+      default: "",
+    },
+
+    // Optional picture shown with the explanation. Like `explanation`, never
+    // sent to students before they submit (testAttemptController.js).
+    explanationImage: {
       type: String,
       default: "",
     },

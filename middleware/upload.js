@@ -31,6 +31,13 @@ const SUBFOLDER_BY_FIELDNAME = {
   pdfFile: "pdfs",
   pdfThumbnail: "pdf_thumbnails",
   typingThumbnail: "typing_thumbnails",
+  questionImage: "question_images",
+  explanationImage: "question_images",
+  optionImage0: "question_images",
+  optionImage1: "question_images",
+  optionImage2: "question_images",
+  optionImage3: "question_images",
+  optionImage4: "question_images",
 };
 
 const storage = multer.diskStorage({
@@ -81,6 +88,26 @@ export const uploadPathFromUrl = (urlOrRel) => {
   const rel = String(urlOrRel).replace(/^\/?uploads\//, "");
   const abs = path.resolve(UPLOAD_DIR, rel);
   return abs.startsWith(UPLOAD_DIR + path.sep) ? abs : null;
+};
+
+/** Deletes a stored upload, if it exists. */
+export const removeUpload = async (urlOrRel) => {
+  const file = uploadPathFromUrl(urlOrRel);
+  if (file) await fs.promises.unlink(file).catch(() => {});
+};
+
+/** Copies a stored upload beside the original; returns its URL, or "" if the file is missing. */
+export const copyUpload = async (url) => {
+  const file = uploadPathFromUrl(url);
+  if (!file) return "";
+  const { dir, name, ext } = path.parse(file);
+  const copy = path.join(dir, `${name.split("-")[0]}-copy-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+  try {
+    await fs.promises.copyFile(file, copy);
+  } catch {
+    return "";
+  }
+  return toUploadUrl({ path: copy });
 };
 
 export { UPLOAD_DIR };

@@ -45,7 +45,7 @@ export const getReports = async (req, res) => {
 
     const reports = await Report.find(filter)
       .populate("user", "name email")
-      .populate("question", "questionText")
+      .populate("question", "questionText image")
       .populate("test", "title")
       .sort({ createdAt: -1 });
 

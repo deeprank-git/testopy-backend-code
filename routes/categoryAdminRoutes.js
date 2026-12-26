@@ -9,6 +9,7 @@ import {
   deleteCategory,
   reorderCategories
 } from "../controllers/categoryController.js";
+import { permanentDeleteCategory } from "../controllers/permanentDeleteController.js";
 
 const router = express.Router();
 
@@ -21,6 +22,7 @@ router.post("/", uploadImage, createCategory);
 // Must precede "/:id" so "reorder" is not captured as an id.
 router.patch("/reorder", reorderCategories);
 router.patch("/:id", uploadImage, updateCategory);
-router.delete("/:id", deleteCategory);
+router.delete("/:id", deleteCategory); // archives
+router.delete("/:id/permanent", permanentDeleteCategory);
 
 export default router;

@@ -20,6 +20,7 @@ export const getCurrentAffairs = async (req, res) => {
       if (req.query.isPublished !== undefined) {
         filter.isPublished = req.query.isPublished === "true";
       }
+      if (req.query.isActive !== undefined) filter.isActive = req.query.isActive === "true";
     } else {
       filter.isPublished = true;
       filter.isActive = true;
@@ -295,7 +296,8 @@ export const getCurrentAffairsStreak = async (req, res) => {
   }
 };
 
-// ✅ DELETE (soft, Admin)
+// ✅ ARCHIVE (Admin) — PATCH { isActive: true } restores it, as a draft.
+// For a real delete see permanentDeleteController.js.
 export const deleteCurrentAffairs = async (req, res) => {
   try {
     const deleted = await CurrentAffairs.findByIdAndUpdate(
@@ -308,11 +310,11 @@ export const deleteCurrentAffairs = async (req, res) => {
       return res.status(404).json({ success: false, message: "Article not found" });
     }
 
-    res.status(200).json({ success: true, message: "Article deleted (soft)" });
+    res.status(200).json({ success: true, message: "Article archived" });
   } catch (error) {
     res.status(500).json({
       success: false,
-      message: "Error deleting article",
+      message: "Error archiving article",
       error: error.message,
     });
   }
