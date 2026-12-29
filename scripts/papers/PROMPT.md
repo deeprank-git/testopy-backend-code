@@ -64,8 +64,8 @@ Fill `questions` with one object per question, in the paper's order:
 - Do not copy or closely paraphrase the solution printed in the PDF.
 
 **figure**
-- true if the question cannot be answered from your text alone: diagrams, dice, mirror images, figure series, embedded figures, Venn diagrams, graphs, charts, maps and tables. The program then cuts a picture of the whole question out of the PDF, so do not describe the figure.
-- Still fill in `questionText`, and every option that has text.
+- true if the question cannot be answered from your text alone: diagrams, dice, mirror images, figure series, embedded figures, Venn diagrams, graphs, charts, maps and tables. The program then cuts the figure or table, and each picture option, out of the PDF, so do not describe them.
+- Still fill in `questionText`, and every option that has text. The picture shows only the figure: words printed outside it are seen by students only if they are in your text. Do not repeat what is inside the figure or table.
 - Otherwise false.
 
 **review**

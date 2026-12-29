@@ -181,6 +181,26 @@ describe("check, then upload", () => {
     expect(savedPictures()).toHaveLength(1);
   });
 
+  it("gives picture options their own pictures", async () => {
+    const paper = samplePaper();
+    await prepare(paper); // makes the folder
+    const dir = path.join(tmp, "images", paper.paperKey);
+    for (const l of "abc") fs.writeFileSync(path.join(dir, `q2${l}.png`), PNG);
+    await prepare(paper);
+    expect(fs.readdirSync(ready())).toHaveLength(0); // (d) is missing
+    expect(lines.join("\n")).toContain("no picture for Q2");
+
+    fs.writeFileSync(path.join(dir, "q2d.png"), PNG);
+    await prepare(paper);
+    expect(await upload()).toMatchObject({ created: 1, failed: 0 });
+    const q = await Question.findOne({ order: 2 }).lean();
+    const urls = [q.image, ...q.options.map((o) => o.image)];
+    expect(q.options.map((o) => o.text)).toEqual(["", "", "", ""]);
+    expect(new Set(urls).size).toBe(5);
+    for (const url of urls) expect(fs.existsSync(path.join(uploads(), url.slice("/uploads/".length)))).toBe(true);
+    expect(savedPictures()).toHaveLength(5);
+  });
+
   it("completes an interrupted upload with only the missing questions", async () => {
     await prepare(samplePaper());
     await upload();

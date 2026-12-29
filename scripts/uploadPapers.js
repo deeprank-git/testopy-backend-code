@@ -18,17 +18,19 @@ import Test from "../models/Test.js";
 import TestSeries from "../models/TestSeries.js";
 import { recalcTestTotals } from "../controllers/questionController.js";
 import { nextOrder } from "../utils/displayOrder.js";
-import { LETTERS, checkPaper, findSeriesId, isText, readConverted, siteState } from "./papers/rules.js";
+import { LETTERS, checkPaper, findSeriesId, isText, picturesOf, readConverted, siteState } from "./papers/rules.js";
 import { removeOldUpload, saveUpload, serverUploadDir } from "./uploadFiles.js";
 
 const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
+/** The pictures by name: "4" for question 4, "4a" for its option (a). */
 function pictures(paper) {
   const out = new Map();
   const bad = [];
   for (const q of paper.questions.filter((x) => x.figure)) {
-    const data = Buffer.from(String(paper.images?.[q.number] ?? ""), "base64");
-    if (data.subarray(0, 8).equals(PNG_START)) out.set(q.number, data);
+    const read = (name) => Buffer.from(String(paper.images?.[name] ?? ""), "base64");
+    const names = picturesOf(q, (name) => read(name).subarray(0, 8).equals(PNG_START));
+    if (names) for (const name of names) out.set(name, read(name));
     else bad.push(q.number);
   }
   if (bad.length) {
@@ -59,19 +61,29 @@ async function addQuestions(test, paper, images, uploadDir) {
   // Our questions are numbered from 1 like the paper; the admin panel numbers from 0.
   if (have.has(0)) throw new Error("its questions on the site were added by hand; finish it on the Exams page");
   const saved = [];
+  const save = (name, field) => {
+    if (!images.has(name)) return "";
+    saved.push(saveUpload(images.get(name), uploadDir, "question_images", field, test._id, ".png"));
+    return saved.at(-1);
+  };
   try {
     const docs = paper.questions.filter((q) => !have.has(q.number)).map((q) => {
       const { questions, marks } = paper.sections.find((s) => s.name === q.section);
       const section = test.sections.find((s) => s.name === q.section);
       if (!section) throw new Error(`the test on the site has no section "${q.section}"`);
-      const image = q.figure ? saveUpload(images.get(q.number), uploadDir, "question_images", "questionImage", test._id, ".png") : "";
-      if (image) saved.push(image);
+      const image = save(`${q.number}`, "questionImage");
       return {
         test: test._id,
         section: section._id,
         questionText: q.questionText.trim(),
         image,
-        options: q.options.map((o, i) => ({ text: isText(o) ? o.trim() : `Figure (${LETTERS[i].toLowerCase()})` })),
+        options: q.options.map((o, i) => {
+          if (isText(o)) return { text: o.trim() };
+          const letter = LETTERS[i].toLowerCase();
+          const picture = save(`${q.number}${letter}`, `optionImage${i}`);
+          // Without its own picture, the option is in the question's one.
+          return picture ? { text: "", image: picture } : { text: `Figure (${letter})` };
+        }),
         correctAnswer: LETTERS.indexOf(q.correctAnswer),
         explanation: String(q.explanation ?? "").trim(),
         marks: marks / questions,
@@ -82,7 +94,8 @@ async function addQuestions(test, paper, images, uploadDir) {
     return docs.length;
   } catch (err) {
     // Keep the pictures of any question that did get saved.
-    const used = new Set(await Question.distinct("image", { test: test._id }));
+    const kept = { test: test._id };
+    const used = new Set([...(await Question.distinct("image", kept)), ...(await Question.distinct("options.image", kept))]);
     for (const url of saved) if (!used.has(url)) removeOldUpload(url, uploadDir);
     throw err;
   } finally {
@@ -119,7 +132,7 @@ export async function uploadPapers(dir, { uploadDir, publish = false, dryRun = f
           if (isNew) test = await createTest(paper, seriesId);
           const added = await addQuestions(test, paper, images, uploadDir);
           say(`${added} questions added to "${paper.title}"`);
-        } else say(`would ${isNew ? "create" : "complete"} "${paper.title}" (${paper.questions.length} questions, ${images.size} figures)`);
+        } else say(`would ${isNew ? "create" : "complete"} "${paper.title}" (${paper.questions.length} questions, ${images.size} pictures)`);
         stats[isNew ? "created" : "completed"]++;
       }
       if (!publish) continue;

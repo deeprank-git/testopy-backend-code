@@ -36,6 +36,23 @@ export function readConverted(dir) {
 
 export const isText = (v) => typeof v === "string" && v.trim() !== "";
 
+/** The options of a question that are pictures, not text: "abcd", or "" if none. */
+export const pictureOptions = (q) =>
+  q.options.map((o, i) => (isText(o) ? "" : LETTERS[i].toLowerCase())).join("");
+
+/**
+ * The names ("4", "4a", "4b"…) of a figure question's pictures, given which
+ * ones exist. Null if it has too few: it needs its own picture, one for each
+ * picture option, or both.
+ */
+export function picturesOf(q, exists) {
+  const own = exists(`${q.number}`) ? [`${q.number}`] : [];
+  const options = [...pictureOptions(q)].map((l) => `${q.number}${l}`);
+  const found = options.filter(exists);
+  if (found.length ? found.length < options.length : !own.length) return null;
+  return [...own, ...found];
+}
+
 /** Problems with a converted paper. `errors` block the upload, `reviews` block publishing. */
 export function checkPaper(paper, answerKey = {}) {
   const errors = [];

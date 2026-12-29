@@ -16,6 +16,7 @@
 //   todo/<key>.pdf + <key>.prompt.txt   give both to the AI
 //   json/<key>.json                     save its answer here (long ones: <key>.part1.json, .part2.json)
 //   images/<key>/q<n>.png               figures, cut automatically; put your own there to replace one
+//   images/<key>/q<n>a.png, q<n>b.png…  options that are pictures
 //   ready/<key>.json                    checked, with the figures inside: upload these
 //   tracker.json                        which paper came from which Drive file
 //
@@ -28,7 +29,7 @@ import { spawnSync } from "child_process";
 import { fileURLToPath, pathToFileURL } from "url";
 import dotenv from "dotenv";
 import { slugify } from "../utils/slugify.js";
-import { MONTHS, checkPaper, findSeriesId, readConverted, siteState } from "./papers/rules.js";
+import { MONTHS, checkPaper, findSeriesId, pictureOptions, picturesOf, readConverted, siteState } from "./papers/rules.js";
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TOOLS = path.join(BACKEND_ROOT, "scripts/papers/pdf_tools.py");
@@ -227,17 +228,33 @@ export function collectPapers(dirs) {
   });
 }
 
-/** Cuts missing figure pictures out of the paper's PDF. Returns the question numbers still without one. */
+const imageFile = (dirs, key, name) => path.join(dirs.images, key, `q${name}.png`);
+
+/** The names of a question's pictures, or null if some are missing. */
+const imagesOf = (dirs, key, q) => picturesOf(q, (name) => fs.existsSync(imageFile(dirs, key, name)));
+
+/** Cuts missing pictures out of the paper's PDF. Returns the question numbers still without them, and what to look at. */
 function ensureImages(dirs, p) {
-  const dir = path.join(dirs.images, p.key);
-  const lacking = () => p.paper.questions.filter((q) => q.figure && !fs.existsSync(path.join(dir, `q${q.number}.png`))).map((q) => q.number);
+  const figures = p.paper.questions.filter((q) => q.figure);
+  const lacking = () => figures.filter((q) => !imagesOf(dirs, p.key, q));
   const pdf = path.join(dirs.todo, `${p.key}.pdf`);
-  if (lacking().length && fs.existsSync(pdf)) pdfTools("crop", pdf, dir, ...lacking().map(String));
-  return lacking();
+  const notes = [];
+  if (lacking().length && fs.existsSync(pdf)) {
+    const wanted = lacking().map((q) => `${q.number}:${pictureOptions(q)}`);
+    const { whole } = pdfTools("crop", pdf, path.join(dirs.images, p.key), ...wanted);
+    for (const n of whole) notes.push(`Q${n}: couldn't separate the figure from the text; trim ${path.relative(process.cwd(), imageFile(dirs, p.key, n))}`);
+  }
+  for (const q of figures) {
+    const names = imagesOf(dirs, p.key, q);
+    if (!names || !pictureOptions(q)) continue;
+    if (names.length === 1) notes.push(`Q${q.number}: its options are shown inside the question's picture`);
+    else if (names[0] !== `${q.number}`) notes.push(`Q${q.number}: only its options have pictures; check that the question needs none`);
+  }
+  return { lacking: lacking().map((q) => q.number), notes };
 }
 
 const needsImages = (dirs, key, numbers) =>
-  `no picture for Q${numbers.join(", Q")}: save as ${path.relative(process.cwd(), path.join(dirs.images, key, `q${numbers[0]}.png`))} (question and options, PNG)`;
+  `no picture for Q${numbers.join(", Q")}: save as ${path.relative(process.cwd(), imageFile(dirs, key, numbers[0]))} (only the figure, PNG)`;
 
 /** What students can see on the site. Drafts need a login, so they are not included. */
 async function liveSite() {
@@ -253,11 +270,11 @@ async function liveSite() {
 
 const readyFile = (dirs, key) => path.join(dirs.ready, `${key}.json`);
 
-/** Writes the one file to upload: the paper, its answer key and its figures (base64 PNG by question number). */
+/** Writes the one file to upload: the paper, its answer key and its figures (base64 PNG by name: "4", "4a"…). */
 function pack(dirs, p) {
   const images = {};
   for (const q of p.paper.questions.filter((x) => x.figure)) {
-    images[q.number] = fs.readFileSync(path.join(dirs.images, p.key, `q${q.number}.png`)).toString("base64");
+    for (const name of imagesOf(dirs, p.key, q)) images[name] = fs.readFileSync(imageFile(dirs, p.key, name)).toString("base64");
   }
   fs.mkdirSync(dirs.ready, { recursive: true });
   fs.writeFileSync(readyFile(dirs, p.key), JSON.stringify({ ...p.paper, answerKey: p.answerKey, images }));
@@ -300,14 +317,14 @@ function check(dirs, { keys }) {
       console.log(`${p.key}: not converted yet`);
       continue;
     }
-    const lacking = p.errors.length ? [] : ensureImages(dirs, p);
+    const { lacking, notes } = p.errors.length ? { lacking: [], notes: [] } : ensureImages(dirs, p);
     const ok = !p.errors.length && !lacking.length;
     if (ok) pack(dirs, p);
     else fs.rmSync(readyFile(dirs, p.key), { force: true }); // never leave an outdated file to upload
     console.log(`${p.key}: ${ok ? `OK, ${p.paper.questions.length} questions` : "NOT READY"}`);
     for (const e of p.errors) console.log(`  x ${e}`);
     if (lacking.length) console.log(`  x ${needsImages(dirs, p.key, lacking)}`);
-    for (const r of p.reviews) console.log(`  ? ${r}`);
+    for (const r of [...p.reviews, ...notes]) console.log(`  ? ${r}`);
     if (!ok) process.exitCode = 1;
   }
   console.log(`\nUpload the OK ones from ${dirs.ready} in the admin panel: Scripts → Upload exam papers.`);
