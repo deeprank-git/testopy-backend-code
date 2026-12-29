@@ -142,7 +142,7 @@ def extract(path, ranges):
 
 def question_marks(doc):
     """[(page, x, y, question number or None for a heading)] for the question part of the paper."""
-    marks = []
+    marks, headings, sizes = [], [], []
     for pno, page in enumerate(doc):
         h = page.rect.height
         for block in page.get_text("dict")["blocks"]:
@@ -151,12 +151,18 @@ def question_marks(doc):
                 if not TOP * h < y0 < BOTTOM * h:
                     continue
                 text = squash("".join(s["text"] for s in line["spans"]))
+                size = max((s["size"] for s in line["spans"] if s["text"].strip()), default=0)
                 m = re.match(r"Q\.?(\d{1,3})\.", text)
                 if m:
                     marks.append((pno, x0, y0, int(m[1])))
-                elif re.match(r"(Sol\.?\d|AnswerKey|Reasoning$|General(Awareness|Studies)|Quant|English(Compre)?)", text, re.I):
+                    sizes.append(size)
+                elif re.match(r"(Sol\.?\d|AnswerKey|ClozeTest)", text, re.I):
                     marks.append((pno, x0, y0, None))
-    return marks
+                elif re.match(r"(Reasoning|General|Quant|English)", text, re.I):
+                    headings.append((size, (pno, x0, y0, None)))
+    # Section headings are printed larger; "ENGLISH" in normal size is a table cell.
+    body = sorted(sizes)[len(sizes) // 2] if sizes else 0
+    return marks + [m for size, m in headings if size > body * 1.1]
 
 
 def crop(path, out_dir, numbers):
