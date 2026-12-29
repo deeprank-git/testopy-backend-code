@@ -1,16 +1,14 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import app from "../app.js";
 import { connectTestDb, disconnectTestDb, clearTestDb } from "./testDb.js";
-import User from "../models/Users.js";
 import Category from "../models/Category.js";
 import TestSeries from "../models/TestSeries.js";
 import Test from "../models/Test.js";
 import Question from "../models/Question.js";
-import {
-  apiClient, checkPaper, metaFor, parseArgs, parseDriveFolder, promptFor, readConverted, run, siteState, sittingOf, uploadPaper,
-} from "../scripts/importPapers.js";
+import { metaFor, parseArgs, parseDriveFolder, promptFor, run } from "../scripts/importPapers.js";
+import { checkPaper, readConverted, siteState, sittingOf } from "../scripts/papers/rules.js";
+import { uploadPapers } from "../scripts/uploadPapers.js";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const FOUND = { exam: "SSC CGL 2024", date: "2024-09-12", shift: 1 };
@@ -65,8 +63,8 @@ describe("paper details", () => {
   });
 
   it("rejects unknown commands and options", () => {
-    expect(parseArgs(["upload", "k", "--publish"])).toMatchObject({ keys: ["k"], publish: true, dryRun: false });
-    expect(() => parseArgs(["upload", "--force"])).toThrow("Unknown option");
+    expect(parseArgs(["check", "k"])).toMatchObject({ command: "check", keys: ["k"] });
+    expect(() => parseArgs(["check", "--force"])).toThrow("Unknown option");
     expect(() => parseArgs([])).toThrow("Use one of");
   });
 });
@@ -125,83 +123,105 @@ describe("recognising papers already on the site", () => {
   });
 });
 
-describe("uploading", () => {
-  let server, url, api, series;
-  const uploads = [];
-  beforeAll(async () => {
-    await connectTestDb();
-    server = app.listen(0);
-    url = `http://127.0.0.1:${server.address().port}/api`;
-  });
-  afterAll(async () => {
-    await new Promise((done) => server.close(done));
-    await disconnectTestDb();
-    for (const u of uploads) fs.rmSync(path.join(process.cwd(), u), { force: true });
-  });
+describe("check, then upload", () => {
+  let series;
+  let lines;
+  const log = (l) => lines.push(l);
+  const uploads = () => path.join(tmp, "uploads");
+  const ready = () => path.join(tmp, "ready");
+  const upload = (opts) => uploadPapers(ready(), { uploadDir: uploads(), log, ...opts });
+  const savedPictures = () => {
+    const dir = path.join(uploads(), "question_images");
+    return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  };
+
+  // Converts, adds the figure and packs, like a person would.
+  const prepare = async (paper) => {
+    const images = path.join(tmp, "images", paper.paperKey);
+    fs.mkdirSync(images, { recursive: true });
+    fs.mkdirSync(path.join(tmp, "json"), { recursive: true });
+    fs.writeFileSync(path.join(images, "q2.png"), PNG);
+    fs.writeFileSync(path.join(tmp, "json", `${paper.paperKey}.json`), JSON.stringify(paper));
+    const { log: original } = console;
+    console.log = log;
+    try {
+      await run(["check"], tmp);
+    } finally {
+      console.log = original;
+      process.exitCode = undefined;
+    }
+  };
+
+  beforeAll(connectTestDb);
+  afterAll(disconnectTestDb);
   beforeEach(async () => {
     await clearTestDb();
-    await User.create({ email: "admin@example.com", password: "Passw0rd!", role: "admin" });
+    lines = [];
     const cat = await Category.create({ name: "SSC" });
     series = await TestSeries.create({ name: "SSC CGL", category: cat._id, isPublished: true });
-    api = apiClient(url);
-    await api.login("admin@example.com", "Passw0rd!");
   });
 
-  it("creates a draft, reports missing pictures, then adds only what is missing", async () => {
+  it("creates a draft with its questions and figures, once", async () => {
     const paper = samplePaper();
-    const first = await uploadPaper(api, paper, { seriesId: String(series._id) });
-    expect(first).toMatchObject({ added: 2, noImage: [2] });
-    let test = await Test.findById(first.test._id).lean();
-    expect(test).toMatchObject({ totalQuestions: 2, isPublished: false, paperType: "previous_year", duration: 30 });
-    expect(siteState(paper, [test], String(series._id)).state).toBe("partial");
+    await prepare(paper);
+    expect(await upload({ dryRun: true })).toMatchObject({ created: 1, failed: 0 });
+    expect(await Test.countDocuments()).toBe(0);
 
-    const png = path.join(tmp, "q2.png");
-    fs.writeFileSync(png, PNG);
-    const second = await uploadPaper(api, paper, { seriesId: String(series._id), test: first.test, imageOf: () => png });
-    expect(second).toMatchObject({ added: 1, noImage: [] });
+    expect(await upload()).toMatchObject({ created: 1, published: 0, failed: 0 });
+    expect(await upload()).toMatchObject({ created: 0, skipped: 1 });
+    const test = await Test.findOne().lean();
+    expect(test).toMatchObject({ title: paper.title, totalQuestions: 3, totalMarks: 6, isPublished: false, duration: 30, paperType: "previous_year" });
+    expect((await TestSeries.findById(series._id).lean()).totalTests).toBe(1);
 
-    test = await Test.findById(first.test._id).lean();
-    expect(test).toMatchObject({ totalQuestions: 3, totalMarks: 6 });
-    const qs = await Question.find({ test: test._id }).sort({ order: 1 }).lean();
-    uploads.push(...qs.map((q) => q.image).filter(Boolean));
+    const qs = await Question.find().sort({ order: 1 }).lean();
     expect(qs.map((q) => [q.order, q.correctAnswer, q.marks])).toEqual([[1, 1, 2], [2, 1, 2], [3, 1, 2]]);
     expect(qs[0].questionText).toBe('Is "x, y" = 1?\nI. Yes');
-    expect(qs[0].options).toHaveLength(4);
-    expect(qs[1].image).toMatch(/^\/uploads\//);
     expect(qs[1].options[2].text).toBe("Figure (c)");
-    expect(siteState(paper, [test], String(series._id)).state).toBe("done");
+    expect(fs.readFileSync(path.join(uploads(), qs[1].image.slice("/uploads/".length))).equals(PNG)).toBe(true);
+    expect(savedPictures()).toHaveLength(1);
   });
 
-  it("the upload command skips finished papers and publishes only on request, once reviewed", async () => {
-    const env = { TESTOPY_API_URL: url, TESTOPY_ADMIN_EMAIL: "admin@example.com", TESTOPY_ADMIN_PASSWORD: "Passw0rd!" };
-    const before = { ...process.env };
-    Object.assign(process.env, env);
-    const lines = [];
-    const log = console.log;
-    console.log = (l) => lines.push(l);
-    try {
-      const paper = samplePaper({ questions: samplePaper().questions.map((q) => ({ ...q, figure: false, options: ["1", "2", "3", "4"] })) });
-      const save = (p) => fs.writeFileSync(path.join(tmp, "json", `${p.paperKey}.json`), JSON.stringify(p));
-      fs.mkdirSync(path.join(tmp, "json"));
-      save({ ...paper, questions: [{ ...paper.questions[0], review: "check" }, ...paper.questions.slice(1)] });
+  it("completes an interrupted upload with only the missing questions", async () => {
+    await prepare(samplePaper());
+    await upload();
+    const kept = await Question.findOne({ order: 1 }).lean();
+    await Question.deleteMany({ order: { $ne: 1 } });
+    await Test.updateOne({}, { totalQuestions: 1 });
+    expect(await upload()).toMatchObject({ created: 0, completed: 1 });
+    expect(await Question.countDocuments()).toBe(3);
+    expect(await Question.findOne({ order: 1 }).lean()).toEqual(kept);
+    expect(await Test.countDocuments()).toBe(1);
+  });
 
-      await run(["upload", "--dry-run"], tmp);
-      expect(await Test.countDocuments()).toBe(0);
-      await run(["upload", "--publish"], tmp);
-      expect(await Test.findOne().lean()).toMatchObject({ totalQuestions: 3, isPublished: false });
-      expect(lines.join("\n")).toContain("not published: 1 question(s) to review");
+  it("publishes on request, but not while questions are marked for review", async () => {
+    const paper = samplePaper();
+    await prepare({ ...paper, questions: [{ ...paper.questions[0], review: "blurred" }, ...paper.questions.slice(1)] });
+    expect(await upload({ publish: true })).toMatchObject({ created: 1, published: 0 });
+    expect(lines.join("\n")).toContain("Q1: blurred");
+    await prepare(paper);
+    expect(await upload({ publish: true })).toMatchObject({ created: 0, published: 1 });
+    expect((await Test.findOne().lean()).isPublished).toBe(true);
+  });
 
-      await run(["upload"], tmp);
-      expect(lines.at(-1)).toContain("skipped, already uploaded");
-      expect(await Question.countDocuments()).toBe(3);
+  it("refuses bad papers without saving anything, and carries on with the rest", async () => {
+    const paper = samplePaper();
+    await prepare(paper);
+    const save = (key, over) => fs.writeFileSync(path.join(ready(), `${key}.json`), JSON.stringify({ ...paper, paperKey: key, title: key, ...over }));
+    save("a-no-pictures", {});
+    save("b-wrong-answer", { answerKey: { 1: "D" } });
+    save("c-unknown-exam", { series: "Nope", images: { 2: PNG.toString("base64") } });
+    fs.writeFileSync(path.join(ready(), "d-broken.json"), "{");
+    expect(await upload()).toMatchObject({ created: 1, failed: 4 });
+    expect(await Test.countDocuments()).toBe(1);
+    expect(savedPictures()).toHaveLength(1);
+    expect(lines.join("\n")).toMatch(/no picture for Q2[\s\S]*answer key says D[\s\S]*called "Nope"/);
+  });
 
-      save(paper);
-      await run(["upload", "--publish"], tmp);
-      expect((await Test.findOne().lean()).isPublished).toBe(true);
-      expect(await Test.countDocuments()).toBe(1);
-    } finally {
-      console.log = log;
-      for (const k of Object.keys(env)) k in before ? (process.env[k] = before[k]) : delete process.env[k];
-    }
+  it("removes the packed file when the paper stops being valid", async () => {
+    const paper = samplePaper();
+    await prepare(paper);
+    expect(fs.readdirSync(ready())).toHaveLength(1);
+    await prepare({ ...paper, questions: paper.questions.slice(1) });
+    expect(fs.readdirSync(ready())).toHaveLength(0);
   });
 });

@@ -4,29 +4,23 @@
 // and keeps track of which papers are done. One PDF usually holds ~40 papers
 // (one per shift), so everything is tracked per paper, not per PDF.
 //
-// Usage (from testopy-backend-code/, needs `pip install -r scripts/papers/requirements.txt`):
-//   node scripts/importPapers.js sync                 # fetch new Drive PDFs, cut them into papers
-//   node scripts/importPapers.js status [--all]       # what's uploaded, what's next
-//   node scripts/importPapers.js check [key…]         # validate converted papers, cut out figures
-//   node scripts/importPapers.js upload [key…] [--dry-run] [--publish]
+// Runs on your own computer, from testopy-backend-code/. Needs no login, and
+// `pip install -r scripts/papers/requirements.txt` once.
+//   node scripts/importPapers.js sync              # fetch new Drive PDFs, cut them into papers
+//   node scripts/importPapers.js status [--all]    # what's live, what's next
+//   node scripts/importPapers.js check [key…]      # validate converted papers, pack them for upload
+// Then upload the files in papers/ready/ in the admin panel:
+// Scripts → "Upload exam papers" (scripts/uploadPapers.js).
 //
 // Everything lives in papers/ (gitignored):
 //   todo/<key>.pdf + <key>.prompt.txt   give both to the AI
 //   json/<key>.json                     save its answer here (long ones: <key>.part1.json, .part2.json)
 //   images/<key>/q<n>.png               figures, cut automatically; put your own there to replace one
+//   ready/<key>.json                    checked, with the figures inside: upload these
 //   tracker.json                        which paper came from which Drive file
 //
-// Uploads go through the site's admin API, so this runs on any computer and
-// images land on the server. Settings (.env or environment):
-//   TESTOPY_API_URL         e.g. https://api.testopy.com/api
-//   TESTOPY_ADMIN_EMAIL / TESTOPY_ADMIN_PASSWORD
-//   TESTOPY_DRIVE_FOLDER    optional, another Drive folder id ("anyone with the link")
-//
-// What's already uploaded is always read from the site itself, so papers added
-// by hand or from another computer are recognised too: same exam and title, or
-// same exam, date and shift with (nearly) all questions. An interrupted upload
-// is continued: only the missing questions are added. New tests are drafts
-// unless --publish is given. Existing questions are never changed.
+// Optional environment: TESTOPY_DRIVE_FOLDER (another public Drive folder id),
+// TESTOPY_API_URL (another site to compare with in `status`).
 
 import fs from "fs";
 import path from "path";
@@ -34,10 +28,12 @@ import { spawnSync } from "child_process";
 import { fileURLToPath, pathToFileURL } from "url";
 import dotenv from "dotenv";
 import { slugify } from "../utils/slugify.js";
+import { MONTHS, checkPaper, findSeriesId, readConverted, siteState } from "./papers/rules.js";
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TOOLS = path.join(BACKEND_ROOT, "scripts/papers/pdf_tools.py");
 const PROMPT = path.join(BACKEND_ROOT, "scripts/papers/PROMPT.md");
+const DEFAULT_API = "https://api.testopy.com/api";
 const DEFAULT_FOLDER = "1iNECkWvkZxZKrNJpv-W4Wd0NQ2w7cntZ";
 
 // Drive files and folders that aren't papers to import. ApnaTest's book has only
@@ -54,9 +50,6 @@ const PATTERNS = {
     section("English Comprehension", 25, 50, 15),
   ],
 };
-
-const LETTERS = "ABCDE";
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec"];
 
 // ---------------------------------------------------------------- papers
 
@@ -95,219 +88,6 @@ export function promptFor(meta, template = fs.readFileSync(PROMPT, "utf8")) {
     .replace("{{META_NOTE}}", () => note)
     .replace("{{META}}", () => JSON.stringify(shown, null, 2))
     .replaceAll("{{KEY}}", () => meta.paperKey);
-}
-
-const parseJson = (text) => JSON.parse(text.replace(/^\uFEFF/, "").trim().replace(/^```\w*\s*|\s*```$/g, ""));
-
-/** Reads json/: key -> { paper } or { error }. `<key>.partN.json` files are joined. */
-export function readConverted(dir) {
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
-  files.sort(new Intl.Collator("en", { numeric: true }).compare);
-  const out = new Map();
-  for (const file of files) {
-    const key = file.replace(/(\.part\d+)?\.json$/, "");
-    const entry = out.get(key) ?? { paper: { questions: [] } };
-    out.set(key, entry);
-    try {
-      const { questions, ...meta } = parseJson(fs.readFileSync(path.join(dir, file), "utf8"));
-      if (!Array.isArray(questions)) throw new Error("it has no questions list");
-      if (meta.paperKey !== key) throw new Error(`it is for "${meta.paperKey}"; the file name must be the paperKey`);
-      entry.paper = { ...entry.paper, ...meta, questions: [...entry.paper.questions, ...questions] };
-    } catch (err) {
-      entry.error = `${file}: ${err.message}`;
-    }
-  }
-  return out;
-}
-
-const isText = (v) => typeof v === "string" && v.trim() !== "";
-
-/** Problems with a converted paper. `errors` block the upload, `reviews` block publishing. */
-export function checkPaper(paper, answerKey = {}) {
-  const errors = [];
-  const reviews = [];
-  if (!isText(paper.series)) errors.push("series is missing");
-  if (!isText(paper.title)) errors.push("title is missing");
-  if (!["mock", "previous_year"].includes(paper.paperType)) errors.push('paperType must be "mock" or "previous_year"');
-  if (paper.examDate && Number.isNaN(Date.parse(paper.examDate))) errors.push("examDate must be YYYY-MM-DD");
-  if (paper.paperType === "previous_year" && !paper.examDate) errors.push("examDate is missing");
-  const sections = Array.isArray(paper.sections) ? paper.sections : [];
-  if (!sections.length) errors.push("sections are missing");
-  for (const s of sections) {
-    if (!isText(s.name) || ![s.questions, s.marks, s.minutes].every((n) => Number(n) > 0)) {
-      errors.push(`section "${s.name}" needs a name, questions, marks and minutes`);
-    }
-    const got = paper.questions.filter((q) => q.section === s.name).length;
-    if (got !== s.questions) errors.push(`${s.name}: ${got} questions instead of ${s.questions}`);
-  }
-
-  const seen = new Set();
-  for (const q of paper.questions) {
-    const at = `Q${q.number}`;
-    const options = Array.isArray(q.options) ? q.options : [];
-    const answer = isText(q.correctAnswer) && q.correctAnswer.length === 1 ? LETTERS.indexOf(q.correctAnswer) : -1;
-    if (!Number.isInteger(q.number) || q.number < 1) errors.push(`${at}: number must be a whole number`);
-    if (seen.has(q.number)) errors.push(`${at} appears twice`);
-    seen.add(q.number);
-    if (!sections.some((s) => s.name === q.section)) errors.push(`${at}: unknown section "${q.section}"`);
-    if (!isText(q.questionText)) errors.push(`${at}: no question text`);
-    if (options.length !== 4 && options.length !== 5) errors.push(`${at}: has ${options.length} options instead of 4 or 5`);
-    if (!q.figure && !options.every(isText)) errors.push(`${at}: an option is empty`);
-    if (answer < 0 || answer >= options.length) errors.push(`${at}: correctAnswer must be a letter of one of its options`);
-    const printed = answerKey[q.number];
-    if (printed && printed !== q.correctAnswer) {
-      errors.push(`${at}: answer is ${q.correctAnswer} but the PDF's answer key says ${printed}`);
-    }
-    const all = [q.questionText, q.explanation, ...options].join(" ");
-    if (/\\[a-z]{2,}|<\/?(sup|sub|b|i|u|br)\b/i.test(all)) errors.push(`${at}: contains LaTeX or HTML, which the site shows as raw code`);
-    if (/pinnacle|apnatest|testbook|https?:|www\./i.test(all)) errors.push(`${at}: mentions a publisher or website`);
-    const filled = options.filter(isText).map((o) => o.trim());
-    if (new Set(filled).size !== filled.length) reviews.push(`${at}: two options are the same`);
-    if (isText(q.review)) reviews.push(`${at}: ${q.review.trim()}`);
-  }
-  return { errors, reviews };
-}
-
-// ---------------------------------------------------------------- matching with the site
-
-/** The exam day and shift of a test on the site, from its fields or title. */
-export function sittingOf({ title = "", examDate }) {
-  const shift = title.match(/shift\s*[-–]?\s*(\d)/i)?.[1];
-  const m = title.match(/(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(20\d\d)/i);
-  const month = m ? MONTHS.findIndex((x) => x.slice(0, 3).toLowerCase() === m[2].toLowerCase()) + 1 : 0;
-  const date = examDate
-    ? new Date(examDate).toISOString().slice(0, 10)
-    : month
-      ? `${m[3]}-${String(month).padStart(2, "0")}-${m[1].padStart(2, "0")}`
-      : null;
-  return date && shift ? `${date}/${shift}` : null;
-}
-
-/**
- * Where a paper stands on the site:
- *   new      not there
- *   partial  our own unfinished upload (test = it)
- *   done     our own finished upload
- *   other    the same sitting under another title
- *   archived an admin archived it: left alone
- */
-export function siteState(paper, tests, seriesId) {
-  const total = (paper.sections ?? []).reduce((n, s) => n + s.questions, 0);
-  const slug = slugify(paper.title ?? "");
-  const own = slug && tests.find((t) => slugify(t.title) === slug);
-  if (own) {
-    if (!own.isActive) return { state: "archived", test: own };
-    return { state: own.totalQuestions >= (total || 1) ? "done" : "partial", test: own };
-  }
-  const sitting = sittingOf(paper);
-  // Short practice tests also carry real exam dates, so the size must match too.
-  const other = sitting && tests.find(
-    (t) => String(t.testSeries?._id ?? t.testSeries) === seriesId && t.isActive !== false &&
-      sittingOf(t) === sitting && t.totalQuestions >= 0.9 * (total || 50)
-  );
-  return other ? { state: "other", test: other } : { state: "new" };
-}
-
-// ---------------------------------------------------------------- the site's API
-
-export function apiClient(baseUrl) {
-  let token = null;
-  const call = async (method, route, body) => {
-    const isForm = body instanceof FormData;
-    const res = await fetch(`${baseUrl.replace(/\/+$/, "")}${route}`, {
-      method,
-      headers: {
-        ...(token && { Authorization: `Bearer ${token}` }),
-        ...(body && !isForm && { "Content-Type": "application/json" }),
-      },
-      body: isForm ? body : body && JSON.stringify(body),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error([json.message ?? `${method} ${route}: HTTP ${res.status}`, json.error].filter(Boolean).join(": "));
-    return json;
-  };
-  return {
-    call,
-    async login(email, password) {
-      const res = await call("POST", "/auth/login", { email, password });
-      if (res.user?.role !== "admin") throw new Error("That account is not an admin.");
-      token = res.token;
-    },
-  };
-}
-
-const csvCell = (v) => `"${String(v).replace(/"/g, '""')}"`;
-const CSV_COLUMNS = ["test", "section", "questionText", "option1", "option2", "option3", "option4", "option5", "correctAnswer", "marks", "explanation", "order"];
-
-/** Creates the test if needed and adds the questions it doesn't have yet. */
-export async function uploadPaper(api, paper, { seriesId, test, imageOf = () => null }) {
-  if (!test) {
-    ({ data: test } = await api.call("POST", "/admin/tests", {
-      title: paper.title,
-      testSeries: seriesId,
-      paperType: paper.paperType,
-      ...(paper.examDate && { examDate: paper.examDate }),
-      sections: paper.sections.map((s) => ({
-        name: s.name, no_of_questions: s.questions, no_of_marks: s.marks, duration: s.minutes,
-      })),
-    }));
-  }
-  const { data: existing } = await api.call("GET", `/admin/questions?test=${test._id}`);
-  const have = new Set(existing.map((q) => q.order));
-  // Our questions are numbered from 1 like the paper; the admin panel numbers from 0.
-  if (have.has(0)) throw new Error("its questions on the site were added by hand; finish it in the admin panel");
-  const missing = paper.questions.filter((q) => !have.has(q.number));
-
-  const rows = [];
-  const withImage = [];
-  for (const q of missing) {
-    const s = paper.sections.find((x) => x.name === q.section);
-    const fields = {
-      options: q.options.map((o, i) => (isText(o) ? o.trim() : `Figure (${LETTERS[i].toLowerCase()})`)),
-      answer: LETTERS.indexOf(q.correctAnswer),
-      marks: s.marks / s.questions,
-      explanation: (q.explanation ?? "").trim(),
-      order: q.number,
-    };
-    if (q.figure) withImage.push({ q, fields });
-    else {
-      rows.push([
-        test._id, q.section, q.questionText.trim(), ...fields.options, ...(fields.options.length === 4 ? [""] : []),
-        fields.answer + 1, fields.marks, fields.explanation, fields.order,
-      ]);
-    }
-  }
-
-  // Text questions in one go, through the same CSV upload the admin panel uses.
-  if (rows.length) {
-    const form = new FormData();
-    const csv = [CSV_COLUMNS, ...rows].map((r) => r.map(csvCell).join(",")).join("\n");
-    form.append("file", new Blob([csv], { type: "text/csv" }), "questions.csv");
-    await api.call("POST", "/admin/questions/bulk", form);
-  }
-  // The CSV can't carry images, so figure questions go one by one.
-  const noImage = [];
-  let added = rows.length;
-  for (const { q, fields } of withImage) {
-    const file = imageOf(q.number);
-    if (!file) {
-      noImage.push(q.number);
-      continue;
-    }
-    const form = new FormData();
-    form.append("test", test._id);
-    form.append("section", test.sections.find((s) => s.name === q.section)?._id ?? "");
-    form.append("questionText", q.questionText.trim());
-    form.append("options", JSON.stringify(fields.options.map((text) => ({ text }))));
-    form.append("correctAnswer", String(fields.answer));
-    form.append("marks", String(fields.marks));
-    form.append("explanation", fields.explanation);
-    form.append("order", String(fields.order));
-    form.append("questionImage", new Blob([fs.readFileSync(file)], { type: "image/png" }), `q${q.number}.png`);
-    await api.call("POST", "/admin/questions", form);
-    added++;
-  }
-  return { test, added, noImage };
 }
 
 // ---------------------------------------------------------------- Google Drive
@@ -360,6 +140,7 @@ const folders = (root) => ({
   todo: path.join(root, "todo"),
   json: path.join(root, "json"),
   images: path.join(root, "images"),
+  ready: path.join(root, "ready"),
   tracker: path.join(root, "tracker.json"),
 });
 
@@ -442,7 +223,7 @@ export function collectPapers(dirs) {
     const c = converted.get(key);
     const paper = { questions: [], paperType: tracked?.meta.paperType, ...c?.paper, ...known };
     const { errors, reviews } = c?.error ? { errors: [c.error], reviews: [] } : c ? checkPaper(paper, tracked?.answerKey) : { errors: [], reviews: [] };
-    return { key, paper, converted: Boolean(c), tracked: Boolean(tracked), errors, reviews };
+    return { key, paper, answerKey: tracked?.answerKey ?? {}, converted: Boolean(c), errors, reviews };
   });
 }
 
@@ -458,34 +239,42 @@ function ensureImages(dirs, p) {
 const needsImages = (dirs, key, numbers) =>
   `no picture for Q${numbers.join(", Q")}: save as ${path.relative(process.cwd(), path.join(dirs.images, key, `q${numbers[0]}.png`))} (question and options, PNG)`;
 
-async function connect({ mustLogin }) {
-  const { TESTOPY_API_URL: url, TESTOPY_ADMIN_EMAIL: email, TESTOPY_ADMIN_PASSWORD: password } = process.env;
-  if (!url) throw new Error("Set TESTOPY_API_URL (e.g. https://api.testopy.com/api) in .env first.");
-  const api = apiClient(url);
-  if (email && password) await api.login(email, password);
-  else if (mustLogin) throw new Error("Set TESTOPY_ADMIN_EMAIL and TESTOPY_ADMIN_PASSWORD in .env first.");
-  else console.log("Not logged in (TESTOPY_ADMIN_EMAIL / _PASSWORD not set): drafts on the site are not visible.\n");
-  const [{ data: series }, { data: tests }] = [await api.call("GET", "/test-series"), await api.call("GET", "/tests")];
-  const seriesId = (name) => {
-    const hits = series.filter((s) => s.isActive !== false && slugify(s.name) === slugify(name ?? ""));
-    return hits.length === 1 ? String(hits[0]._id) : null;
+/** What students can see on the site. Drafts need a login, so they are not included. */
+async function liveSite() {
+  const url = (process.env.TESTOPY_API_URL || DEFAULT_API).replace(/\/+$/, "");
+  const get = async (route) => {
+    const res = await fetch(url + route);
+    if (!res.ok) throw new Error(`${url}${route}: HTTP ${res.status}`);
+    return (await res.json()).data;
   };
-  return { api, url, tests, seriesId };
+  const [series, tests] = await Promise.all([get("/test-series"), get("/tests")]);
+  return { url, tests, seriesId: (name) => findSeriesId(series, name) };
+}
+
+const readyFile = (dirs, key) => path.join(dirs.ready, `${key}.json`);
+
+/** Writes the one file to upload: the paper, its answer key and its figures (base64 PNG by question number). */
+function pack(dirs, p) {
+  const images = {};
+  for (const q of p.paper.questions.filter((x) => x.figure)) {
+    images[q.number] = fs.readFileSync(path.join(dirs.images, p.key, `q${q.number}.png`)).toString("base64");
+  }
+  fs.mkdirSync(dirs.ready, { recursive: true });
+  fs.writeFileSync(readyFile(dirs, p.key), JSON.stringify({ ...p.paper, answerKey: p.answerKey, images }));
 }
 
 async function status(dirs, { all }) {
-  const site = await connect({ mustLogin: false });
+  const site = await liveSite();
   const groups = {};
   const add = (group, line) => (groups[group] ??= []).push(line);
   for (const p of collectPapers(dirs)) {
     const { state, test } = siteState(p.paper, site.tests, site.seriesId(p.paper.series));
     const note = `${p.key}${p.reviews.length ? `  (${p.reviews.length} to review)` : ""}`;
-    if (state === "done") add(test.isPublished ? "On the site, live" : "On the site, draft", note);
-    else if (state === "other") add("Already on the site under another title", `${p.key}  = "${test.title}"`);
-    else if (state === "archived") add("Archived on the site (left alone)", p.key);
+    if (state === "done") add("Live on the site", p.key);
+    else if (state === "other") add("Live on the site under another title", `${p.key}  = "${test.title}"`);
     else if (p.errors.length) add("Converted, but needs fixing (run: check)", `${p.key}  ${p.errors.length} problem(s)`);
-    else if (state === "partial") add("Partly uploaded (run: upload)", `${note}  ${test.totalQuestions} questions there`);
-    else if (p.converted) add("Ready to upload (run: upload)", note);
+    else if (fs.existsSync(readyFile(dirs, p.key))) add("Packed in papers/ready: upload in the admin panel, or publish if you already did", note);
+    else if (p.converted) add("Converted (run: check)", note);
     else add("To convert: give todo/<key>.pdf and todo/<key>.prompt.txt to the AI", p.key);
   }
   if (!Object.keys(groups).length) console.log("No papers yet. Run: node scripts/importPapers.js sync");
@@ -513,82 +302,21 @@ function check(dirs, { keys }) {
     }
     const lacking = p.errors.length ? [] : ensureImages(dirs, p);
     const ok = !p.errors.length && !lacking.length;
+    if (ok) pack(dirs, p);
+    else fs.rmSync(readyFile(dirs, p.key), { force: true }); // never leave an outdated file to upload
     console.log(`${p.key}: ${ok ? `OK, ${p.paper.questions.length} questions` : "NOT READY"}`);
     for (const e of p.errors) console.log(`  x ${e}`);
     if (lacking.length) console.log(`  x ${needsImages(dirs, p.key, lacking)}`);
     for (const r of p.reviews) console.log(`  ? ${r}`);
-    if (p.errors.length || lacking.length) process.exitCode = 1;
+    if (!ok) process.exitCode = 1;
   }
-}
-
-async function upload(dirs, { keys, dryRun, publish }) {
-  const papers = pick(collectPapers(dirs), keys);
-  if (!papers.length) {
-    console.log("No converted papers in papers/json yet.");
-    return;
-  }
-  const site = await connect({ mustLogin: true });
-  console.log(`Uploading to ${site.url}${dryRun ? " (dry run: nothing is saved)" : ""}\n`);
-  let failed = 0;
-  for (const p of papers) {
-    const say = (what) => console.log(`${p.key}: ${what}`);
-    const seriesId = site.seriesId(p.paper.series);
-    const { state, test } = siteState(p.paper, site.tests, seriesId);
-    try {
-      if (state === "other") {
-        say(`skipped, already on the site as "${test.title}"`);
-        continue;
-      }
-      if (state === "archived") {
-        say("skipped, it was archived on the site");
-        continue;
-      }
-      if (state === "done" && (!publish || test.isPublished)) {
-        say("skipped, already uploaded");
-        continue;
-      }
-      if (!p.converted) throw new Error("not converted yet");
-      if (p.errors.length) throw new Error(`${p.errors.length} problem(s); run: node scripts/importPapers.js check ${p.key}`);
-      if (!seriesId) throw new Error(`no single active exam called "${p.paper.series}" on the site`);
-      const lacking = ensureImages(dirs, p);
-      let current = test;
-      if (state !== "done") {
-        if (dryRun) {
-          say(`would ${state === "partial" ? "complete" : "create"} "${p.paper.title}"${lacking.length ? `, without Q${lacking.join(", Q")} (no picture)` : ""}`);
-          continue;
-        }
-        const image = (n) => path.join(dirs.images, p.key, `q${n}.png`);
-        const done = await uploadPaper(site.api, p.paper, {
-          seriesId, test, imageOf: (n) => (fs.existsSync(image(n)) ? image(n) : null),
-        });
-        current = done.test;
-        say(`${done.added} questions added to "${p.paper.title}"`);
-        if (done.noImage.length) {
-          failed++;
-          console.log(`  x ${needsImages(dirs, p.key, done.noImage)}, then run upload again`);
-          continue;
-        }
-      }
-      if (!publish) continue;
-      if (p.reviews.length) {
-        console.log(`  not published: ${p.reviews.length} question(s) to review. Check them, empty their "review" in the JSON, and run again.`);
-      } else if (dryRun) say("would publish");
-      else {
-        await site.api.call("PATCH", `/admin/tests/${current._id}`, { isPublished: true });
-        say("published");
-      }
-    } catch (err) {
-      failed++;
-      say(`FAILED, ${err.message}`);
-    }
-  }
-  if (failed) process.exitCode = 1;
+  console.log(`\nUpload the OK ones from ${dirs.ready} in the admin panel: Scripts → Upload exam papers.`);
 }
 
 export function parseArgs([command, ...rest]) {
-  const opts = { command, keys: [], all: false, dryRun: false, publish: false };
-  const allowed = { status: { "--all": "all" }, upload: { "--dry-run": "dryRun", "--publish": "publish" }, sync: {}, check: {} }[command];
-  if (!allowed) throw new Error("Use one of: sync, status, check, upload");
+  const opts = { command, keys: [], all: false };
+  const allowed = { status: { "--all": "all" }, sync: {}, check: {} }[command];
+  if (!allowed) throw new Error("Use one of: sync, status, check");
   for (const a of rest) {
     if (allowed[a]) opts[allowed[a]] = true;
     else if (a.startsWith("-") || command === "sync" || command === "status") throw new Error(`Unknown option for ${command}: ${a}`);
@@ -599,7 +327,7 @@ export function parseArgs([command, ...rest]) {
 
 export async function run(argv, root = path.join(BACKEND_ROOT, "papers")) {
   const opts = parseArgs(argv);
-  await { sync, status, check, upload }[opts.command](folders(root), opts);
+  await { sync, status, check }[opts.command](folders(root), opts);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
