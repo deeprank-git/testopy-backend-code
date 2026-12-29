@@ -32,9 +32,10 @@ let series;
 let test;
 let question;
 
-const remove = (url, user = admin) =>
+const remove = (url, user = admin, query = {}) =>
   request(app)
     .delete(`/api/admin/${url}/permanent`)
+    .query(query)
     .set("Authorization", `Bearer ${generateToken(user._id.toString(), user.role)}`);
 
 const makeTest = (title, testSeries = series) =>
@@ -152,6 +153,35 @@ describe("content students have attempted", () => {
       expect(res.body.message).toContain("Mock 1");
     }
     expect(await counts()).toEqual(before);
+    expect(await TestAttempt.countDocuments()).toBe(1);
+  });
+
+  it("a test goes with its attempts only when their exact number is confirmed", async () => {
+    const other = await makeTest("Mock 2");
+    await attempt(other);
+    await attempt(test);
+    await TestAttempt.create({ user: admin._id, test: test._id, startedAt: new Date(), expiresAt: new Date(), status: "completed" });
+    const url = `tests/${test._id}`;
+
+    expect((await remove(url)).body.attempts).toEqual({ total: 2, students: 1 });
+    for (const deleteAttempts of ["1", "true", ""]) {
+      expect((await remove(url, admin, { deleteAttempts })).status).toBe(409);
+    }
+    expect((await remove(url, student, { deleteAttempts: 2 })).status).toBe(403);
+    expect(await TestAttempt.countDocuments()).toBe(3);
+
+    expect((await remove(url, admin, { deleteAttempts: 2 })).status).toBe(200);
+    expect(await Test.findById(test._id)).toBeNull();
+    expect((await TestAttempt.find()).map((a) => String(a.test))).toEqual([String(other._id)]);
+  });
+
+  it("exams, categories and questions can't be deleted with attempts", async () => {
+    await attempt(test);
+    for (const url of [`categories/${category._id}`, `test-series/${series._id}`, `questions/${question._id}`]) {
+      const res = await remove(url, admin, { deleteAttempts: 1 });
+      expect(res.status).toBe(409);
+      expect(res.body.attempts).toBeUndefined();
+    }
     expect(await TestAttempt.countDocuments()).toBe(1);
   });
 });

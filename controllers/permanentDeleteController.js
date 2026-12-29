@@ -4,8 +4,10 @@
 // series, test, question, exam alert or current affairs article, with everything inside it. (Plain
 // DELETE /:id only archives.)
 //
-// Student results are never lost: if any test involved has been attempted,
-// nothing is deleted and the request answers 409.
+// Student results are never lost by accident: if any test involved has been
+// attempted, nothing is deleted and the request answers 409. Only a single test
+// can be deleted with its attempts, by confirming how many there are:
+// DELETE /api/admin/tests/:id/permanent?deleteAttempts=<number>
 
 import fs from "fs";
 import mongoose from "mongoose";
@@ -19,11 +21,18 @@ import Test from "../models/Test.js";
 import TestAttempt from "../models/TestAttempt.js";
 import TestSeries from "../models/TestSeries.js";
 import TypingTest from "../models/TypingTest.js";
+import User from "../models/Users.js";
 import { removeUpload, uploadPathFromUrl } from "../middleware/upload.js";
 import { imagesOf, recalcTestTotals } from "./questionController.js";
 
 /** A reason the item can't be deleted; sent to the admin as a 409. */
-class InUseError extends Error {}
+class InUseError extends Error {
+  /** `attempts`: { total, students }, when the admin may choose to delete them too. */
+  constructor(message, attempts) {
+    super(message);
+    this.attempts = attempts;
+  }
+}
 
 async function assertNotAttempted(testIds) {
   const attempted = await TestAttempt.distinct("test", { test: { $in: testIds } });
@@ -79,11 +88,11 @@ const permanentDelete = (Model, name, remove, filter = {}) => async (req, res) =
     const { id } = req.params;
     const item = mongoose.isValidObjectId(id) ? await Model.findOne({ ...filter, _id: id }).lean() : null;
     if (!item) return res.status(404).json({ success: false, message: `${name} not found` });
-    await remove(item);
+    await remove(item, req);
     res.status(200).json({ success: true, message: `${name} permanently deleted` });
   } catch (error) {
     if (error instanceof InUseError) {
-      return res.status(409).json({ success: false, message: error.message });
+      return res.status(409).json({ success: false, message: error.message, attempts: error.attempts });
     }
     res.status(500).json({
       success: false,
@@ -122,8 +131,18 @@ export const permanentDeleteTestSeries = permanentDelete(TestSeries, "Test serie
   await removeUploads([series.image, series.notificationPdf]);
 });
 
-export const permanentDeleteTest = permanentDelete(Test, "Test", async (test) => {
-  await assertNotAttempted([test._id]);
+export const permanentDeleteTest = permanentDelete(Test, "Test", async (test, req) => {
+  const total = await TestAttempt.countDocuments({ test: test._id });
+  // The number must still be right: a student may have started the test since.
+  if (total && String(req.query.deleteAttempts) !== String(total)) {
+    const staff = await User.find({ role: { $ne: "student" } }).distinct("_id");
+    const students = await TestAttempt.countDocuments({ test: test._id, user: { $nin: staff } });
+    throw new InUseError(
+      `Can't delete: "${test.title}" has been attempted. Archive it instead to keep the results.`,
+      { total, students }
+    );
+  }
+  await TestAttempt.deleteMany({ test: test._id });
   await removeTests([test._id]);
   const totalTests = await Test.countDocuments({ testSeries: test.testSeries, isActive: true });
   await TestSeries.updateOne({ _id: test.testSeries }, { $set: { totalTests } });
