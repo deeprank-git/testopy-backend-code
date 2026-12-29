@@ -76,6 +76,8 @@ govt-backend-code/
 
 ---
 
+More guides: [deployment](deployment.md), [adding previous-year papers](exam-papers.md).
+
 ## Authentication
 
 All protected routes expect:

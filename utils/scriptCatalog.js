@@ -6,7 +6,7 @@
 // child processes, without a shell, from the backend root).
 //
 // Option types: boolean (checkbox), number (whole number >= min), date
-// ("YYYY-MM-DD", not in the future), files (images uploaded with the run).
+// ("YYYY-MM-DD", not in the future), files (uploaded with the run).
 
 import path from "path";
 import { fileURLToPath } from "url";
@@ -106,6 +106,37 @@ export const SCRIPTS = [
         }),
         ...(o.limit !== undefined ? ["--limit", String(o.limit)] : []),
       ]),
+    ],
+  },
+  {
+    key: "upload-papers",
+    name: "Upload exam papers",
+    group: "Exams",
+    description:
+      "Creates tests with all their questions and figures from the paper files in papers/ready (made by " +
+      "'node scripts/importPapers.js check'). Papers already on the site are skipped, so choosing the same " +
+      "files again is safe. New tests are drafts until you publish them.",
+    options: [
+      {
+        key: "files",
+        type: "files",
+        required: true,
+        accept: [".json"],
+        label: "Paper files",
+        description: "The .json files from papers/ready, one per paper. Choose up to 10 at a time.",
+      },
+      {
+        key: "publish",
+        type: "boolean",
+        label: "Publish",
+        description:
+          "Make the tests visible to students once complete, including chosen papers that are already here as " +
+          "drafts. Papers with questions marked for review stay drafts.",
+      },
+      dryRun,
+    ],
+    steps: (o, { filesDir }) => [
+      node("scripts/uploadPapers.js", [filesDir, ...flags(o, { publish: "--publish", dryRun: "--dry-run" })]),
     ],
   },
   {

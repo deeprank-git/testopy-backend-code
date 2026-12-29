@@ -27,6 +27,7 @@ describe("script catalogue", () => {
   it("every script and option has a name and a description", () => {
     expect(SCRIPTS.map((s) => s.key)).toEqual([
       "testbook-import",
+      "upload-papers",
       "exam-alerts",
       "typing-seed",
       "category-logos",
@@ -50,6 +51,9 @@ describe("script catalogue", () => {
     expect(commands("typing-seed", { dryRun: true })).toEqual([["node", "scripts/seedTypingTests.js", "--dry-run"]]);
     expect(commands("category-logos", { series: true }, { filesDir: "/tmp/x" })).toEqual([
       ["node", "scripts/importCategoryLogos.js", "/tmp/x", "--series"],
+    ]);
+    expect(commands("upload-papers", { publish: true, dryRun: true }, { filesDir: "/tmp/x" })).toEqual([
+      ["node", "scripts/uploadPapers.js", "/tmp/x", "--publish", "--dry-run"],
     ]);
     const py = process.platform === "win32" ? "python" : "python3";
     expect(commands("drishti-current-affairs", { date: "2026-11-20" })).toEqual([
