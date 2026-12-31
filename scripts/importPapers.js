@@ -39,7 +39,11 @@ const DEFAULT_FOLDER = "1iNECkWvkZxZKrNJpv-W4Wd0NQ2w7cntZ";
 
 // Drive files and folders that aren't papers to import. ApnaTest's book has only
 // the 25 English questions of each shift, and forbids reproduction.
-const SKIP = [/study material/i, /apnatest/i];
+const APNATEST = /apnatest/i;
+const SKIP = [/study material/i, APNATEST];
+
+/** Why a PDF must not be imported, whatever its file is called, or null. `about` is its own title and first pages. */
+export const unwantedBook = (about) => (APNATEST.test(about) ? "ApnaTest book: English questions only, and it forbids reproduction" : null);
 
 // Known exam patterns; for other exams the AI reads the sections off the paper.
 const section = (name, questions, marks, minutes) => ({ name, questions, marks, minutes });
@@ -153,9 +157,11 @@ function saveTracker(dirs, tracker) {
   fs.renameSync(`${dirs.tracker}.tmp`, dirs.tracker);
 }
 
-/** Cuts one downloaded PDF into papers and adds them to the tracker. */
+/** Cuts one downloaded PDF into papers and adds them to the tracker. A book we can't use is only noted, as `skipped`. */
 export function addSource(dirs, tracker, { id, where }, pdf) {
-  const { pages, papers, problems } = pdfTools("split", pdf);
+  const { pages, papers, problems, about } = pdfTools("split", pdf);
+  const skipped = unwantedBook(about);
+  if (skipped) return (tracker.sources[id] = { file: where, addedAt: new Date().toISOString(), papers: 0, problems: [], skipped });
   const found = papers.map((p) => ({ from: p.from, to: p.to, meta: metaFor(p, where) }));
   if (!found.length) {
     // No exam date + shift inside: treat the whole PDF as one paper.
@@ -192,8 +198,9 @@ async function sync(dirs) {
   if (!files.length) console.log('No PDFs found. Is the folder shared with "anyone with the link"?');
   let failed = 0;
   for (const f of files) {
-    if (tracker.sources[f.id]) {
-      console.log(`  known    ${f.where}`);
+    const known = tracker.sources[f.id];
+    if (known) {
+      console.log(known.skipped ? `  skipped  ${f.where} (${known.skipped})` : `  known    ${f.where}`);
       continue;
     }
     try {
@@ -201,6 +208,11 @@ async function sync(dirs) {
       if (!fs.existsSync(pdf)) await download(f.id, pdf);
       const added = addSource(dirs, tracker, f, pdf);
       saveTracker(dirs, tracker);
+      if (added.skipped) {
+        fs.rmSync(pdf, { force: true });
+        console.log(`  skipped  ${f.where} (${added.skipped})`);
+        continue;
+      }
       console.log(`  NEW      ${f.where}: ${added.papers} paper(s)`);
       for (const p of added.problems) console.log(`           ! ${p}`);
     } catch (err) {
@@ -270,14 +282,21 @@ async function liveSite() {
 
 const readyFile = (dirs, key) => path.join(dirs.ready, `${key}.json`);
 
-/** Writes the one file to upload: the paper, its answer key and its figures (base64 PNG by name: "4", "4a"…). */
+const isCorrected = (q) => typeof q.keyCorrection === "string" && q.keyCorrection.trim() !== "";
+
+/**
+ * Writes the one file to upload: the paper, its answer key and its figures (base64 PNG by name: "4", "4a"…).
+ * The key leaves out corrected answers, so that the upload doesn't compare them with the wrong printed one.
+ */
 function pack(dirs, p) {
   const images = {};
   for (const q of p.paper.questions.filter((x) => x.figure)) {
     for (const name of imagesOf(dirs, p.key, q)) images[name] = fs.readFileSync(imageFile(dirs, p.key, name)).toString("base64");
   }
   fs.mkdirSync(dirs.ready, { recursive: true });
-  fs.writeFileSync(readyFile(dirs, p.key), JSON.stringify({ ...p.paper, answerKey: p.answerKey, images }));
+  const answerKey = { ...p.answerKey };
+  for (const q of p.paper.questions.filter(isCorrected)) delete answerKey[q.number];
+  fs.writeFileSync(readyFile(dirs, p.key), JSON.stringify({ ...p.paper, answerKey, images }));
 }
 
 async function status(dirs, { all }) {
@@ -325,6 +344,9 @@ function check(dirs, { keys }) {
     for (const e of p.errors) console.log(`  x ${e}`);
     if (lacking.length) console.log(`  x ${needsImages(dirs, p.key, lacking)}`);
     for (const r of [...p.reviews, ...notes]) console.log(`  ? ${r}`);
+    for (const q of p.paper.questions.filter(isCorrected)) {
+      console.log(`  ! Q${q.number}: answer corrected from ${p.answerKey[q.number]} to ${q.correctAnswer}: ${q.keyCorrection.trim()}`);
+    }
     if (!ok) process.exitCode = 1;
   }
   console.log(`\nUpload the OK ones from ${dirs.ready} in the admin panel: Scripts → Upload exam papers.`);

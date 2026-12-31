@@ -86,12 +86,18 @@ export function checkPaper(paper, answerKey = {}) {
     if (!q.figure && !options.every(isText)) errors.push(`${at}: an option is empty`);
     if (answer < 0 || answer >= options.length) errors.push(`${at}: correctAnswer must be a letter of one of its options`);
     const printed = answerKey[q.number];
-    if (printed && printed !== q.correctAnswer) {
+    // `keyCorrection` says why the printed key is wrong; only then may the answer differ from it.
+    if (printed && printed !== q.correctAnswer && !isText(q.keyCorrection)) {
       errors.push(`${at}: answer is ${q.correctAnswer} but the PDF's answer key says ${printed}`);
+    }
+    if (printed && printed === q.correctAnswer && isText(q.keyCorrection)) {
+      errors.push(`${at}: has a keyCorrection, but its answer is the printed one`);
     }
     const all = [q.questionText, q.explanation, ...options].join(" ");
     if (/\\[a-z]{2,}|<\/?(sup|sub|b|i|u|br)\b/i.test(all)) errors.push(`${at}: contains LaTeX or HTML, which the site shows as raw code`);
-    if (/pinnacle|apnatest|testbook|https?:|www\./i.test(all)) errors.push(`${at}: mentions a publisher or website`);
+    // "Pinnacle" alone is an ordinary word, e.g. the synonym of "apex".
+    const named = [q.questionText, q.explanation, ...options.filter((o) => !/^\s*pinnacle\s*$/i.test(o))].join(" ");
+    if (/pinnacle|apnatest|testbook|https?:|www\./i.test(named)) errors.push(`${at}: mentions a publisher or website`);
     const filled = options.filter(isText).map((o) => o.trim());
     if (new Set(filled).size !== filled.length) reviews.push(`${at}: two options are the same`);
     if (isText(q.review)) reviews.push(`${at}: ${q.review.trim()}`);

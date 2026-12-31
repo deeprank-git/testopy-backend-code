@@ -2,7 +2,8 @@
 
   pdf_tools.py split <book.pdf>
       Finds where each shift's paper starts. Prints JSON:
-      {"pages": n, "papers": [{"exam", "date", "shift", "from", "to"}], "problems": [...]}
+      {"pages": n, "papers": [{"exam", "date", "shift", "from", "to"}], "problems": [...],
+       "about": the PDF's title and author, and the text of its first pages}
   pdf_tools.py extract <book.pdf> <ranges.json>
       ranges.json = [{"from", "to", "out"}]: writes each page range as its own PDF.
       Prints a JSON list with each one's printed answer key: {"1": "A", ...}
@@ -63,6 +64,12 @@ def shift_marks(text):
     return out
 
 
+def about(doc):
+    """What the book says about itself: its title, author and first pages, without spaces."""
+    first = [doc[i].get_text() for i in range(min(5, len(doc)))]
+    return squash(" ".join([doc.metadata.get("title") or "", doc.metadata.get("author") or "", *first]))
+
+
 def split(path):
     doc = pymupdf.open(path)
     index, starts, problems = [], [], []
@@ -114,7 +121,7 @@ def split(path):
         size = p["to"] - p["from"] + 1
         if len(papers) > 4 and size > 1.6 * sizes[len(sizes) // 2]:
             problems.append(f"{p['date']} shift {p['shift']} spans {size} pages; it may contain a second paper")
-    return {"pages": len(doc), "papers": papers, "problems": problems}
+    return {"pages": len(doc), "papers": papers, "problems": problems, "about": about(doc)}
 
 
 def answer_key(doc):
@@ -155,7 +162,7 @@ def question_marks(doc):
                     continue
                 text = squash("".join(s["text"] for s in line["spans"]))
                 size = max((s["size"] for s in line["spans"] if s["text"].strip()), default=0)
-                m = re.match(r"Q\.?(\d{1,3})\.", text)
+                m = re.match(r"Q\.?(\d{1,3})(?:\.|(?=[A-Z]))", text)
                 if m:
                     marks.append((pno, x0, y0, int(m[1])))
                     sizes.append(size)

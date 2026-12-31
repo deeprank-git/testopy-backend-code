@@ -6,7 +6,7 @@ import Category from "../models/Category.js";
 import TestSeries from "../models/TestSeries.js";
 import Test from "../models/Test.js";
 import Question from "../models/Question.js";
-import { metaFor, parseArgs, parseDriveFolder, promptFor, run } from "../scripts/importPapers.js";
+import { metaFor, parseArgs, parseDriveFolder, promptFor, run, unwantedBook } from "../scripts/importPapers.js";
 import { checkPaper, readConverted, siteState, sittingOf } from "../scripts/papers/rules.js";
 import { uploadPapers } from "../scripts/uploadPapers.js";
 
@@ -62,6 +62,11 @@ describe("paper details", () => {
     ]);
   });
 
+  it("recognises a book we can't use by its contents, not its file name", () => {
+    expect(unwantedBook("EnglishLanguage·SSCCGLTier-I2026—EnglishMedium|ApnaTest")).toMatch("ApnaTest");
+    expect(unwantedBook("SSCCGL2024Tier-ISolvedPapers")).toBeNull();
+  });
+
   it("rejects unknown commands and options", () => {
     expect(parseArgs(["check", "k"])).toMatchObject({ command: "check", keys: ["k"] });
     expect(() => parseArgs(["check", "--force"])).toThrow("Unknown option");
@@ -84,7 +89,35 @@ describe("checking converted papers", () => {
     expect(bad({ options: ["1", "", "3", "4"] })).toContain("empty");
     expect(bad({ questionText: "\\frac{1}{2}" })).toContain("LaTeX");
     expect(bad({ explanation: "See www.example.com" })).toContain("publisher or website");
+    expect(bad({ explanation: "From the Pinnacle app" })).toContain("publisher or website");
+    // A vocabulary question may have the plain word as an option.
+    expect(bad({ options: ["Core", "Bottom", "Corner", "Pinnacle"] })).toBe("");
     expect(checkPaper(samplePaper({ questions: samplePaper().questions.map((q) => ({ ...q, review: "blurred" })) })).reviews).toHaveLength(3);
+  });
+
+  it("lets an answer differ from the printed key only with a reason", () => {
+    const paper = samplePaper({ questions: samplePaper().questions.map((q) => (q.number === 3 ? { ...q, keyCorrection: "It was 1947." } : q)) });
+    expect(checkPaper(paper, { 3: "D" })).toEqual({ errors: [], reviews: [] });
+    expect(checkPaper(paper, { 3: "B" }).errors).toEqual(["Q3: has a keyCorrection, but its answer is the printed one"]);
+  });
+
+  it("packs a corrected paper without the wrong key", async () => {
+    const paper = samplePaper({ questions: [question(1, "Reasoning", { keyCorrection: "The key is wrong." }), question(2, "Reasoning"), question(3, "English")] });
+    const answerKey = { 1: "C", 2: "B", 3: "B" };
+    fs.mkdirSync(path.join(tmp, "json"));
+    fs.writeFileSync(path.join(tmp, "json", `${paper.paperKey}.json`), JSON.stringify(paper));
+    const { questions, ...meta } = paper;
+    fs.writeFileSync(path.join(tmp, "tracker.json"), JSON.stringify({ sources: {}, papers: { [paper.paperKey]: { source: "s", meta, answerKey } } }));
+    const { log } = console;
+    const lines = [];
+    console.log = (l) => lines.push(l);
+    try {
+      await run(["check"], tmp);
+    } finally {
+      console.log = log;
+    }
+    expect(lines.join("\n")).toContain("Q1: answer corrected from C to B: The key is wrong.");
+    expect(readConverted(path.join(tmp, "ready")).get(paper.paperKey).paper.answerKey).toEqual({ 2: "B", 3: "B" });
   });
 
   it("joins parts, accepts code fences and catches misnamed files", () => {
