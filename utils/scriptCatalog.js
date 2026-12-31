@@ -140,6 +140,16 @@ export const SCRIPTS = [
     ],
   },
   {
+    key: "broken-tests",
+    name: "List tests students can't see",
+    group: "Exams",
+    description:
+      "Lists tests whose exam no longer exists, is a draft or is archived, so students can't see them, and " +
+      "counts the mock tests and papers they can see. Only reads the database: nothing is changed.",
+    options: [],
+    steps: () => [node("scripts/listBrokenTests.js")],
+  },
+  {
     key: "exam-alerts",
     name: "Create exam alerts from exam dates",
     group: "Exams",

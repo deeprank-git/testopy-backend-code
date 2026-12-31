@@ -28,6 +28,7 @@ describe("script catalogue", () => {
     expect(SCRIPTS.map((s) => s.key)).toEqual([
       "testbook-import",
       "upload-papers",
+      "broken-tests",
       "exam-alerts",
       "typing-seed",
       "category-logos",
