@@ -95,6 +95,10 @@ Run all commands from `testopy-backend-code/`.
    |---|---|
    | `x` | Must be fixed. The paper is not ready until it is gone. |
    | `?` | Look at it. Notes from the paper's `review` fields also block publishing; clear them once checked. |
+   | `!` | The answer was changed because the printed key is wrong, with the reason. |
+
+   If the printed answer key is wrong, set the right `correctAnswer` in the JSON and give the reason in
+   `keyCorrection` on that question. Without a reason, an answer that differs from the key is an `x`.
 
 5. **Upload it.** In the admin panel, open **Scripts → Upload exam papers** and choose files from
    `papers/ready/` (up to 10 at a time). Run with **Dry run** ticked, then again without it. Leave **Publish** off.
@@ -159,6 +163,7 @@ If students have already taken the test, correct the questions in the admin pane
 - Editing `scripts/papers/PROMPT.md` affects only papers fetched afterwards. Existing `.prompt.txt` files keep the
   old text.
 - Drive files with "study material" or "ApnaTest" in the name are skipped (`SKIP` in `scripts/importPapers.js`).
+  `sync` also looks inside each new PDF, so a renamed copy of the ApnaTest book is skipped too.
 - `papers/` is not in git. Back up `papers/json/` and any pictures you replaced by hand.
 - To use other sources, set `TESTOPY_DRIVE_FOLDER` (a public Drive folder ID) or `TESTOPY_API_URL` (the site
   that `status` compares with).
